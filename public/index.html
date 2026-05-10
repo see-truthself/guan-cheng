@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>阿良 — 剑客与你对谈</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    background: #0a0a12;
+    color: #e0e0e0;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  #particles {
+    position: fixed; top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 0; pointer-events: none;
+  }
+
+  .app {
+    position: relative; z-index: 1;
+    display: flex; flex-direction: column;
+    height: 100vh; max-width: 800px; margin: 0 auto;
+  }
+
+  /* ===== 顶部栏 ===== */
+  .header {
+    display: flex; align-items: center; gap: 16px;
+    padding: 20px 24px;
+    background: rgba(10, 10, 18, 0.8);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+  }
+  .avatar {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: linear-gradient(135deg, #1a3a5c, #2d5a8e);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 22px; box-shadow: 0 0 20px rgba(45, 90, 142, 0.4);
+    flex-shrink: 0;
+  }
+  .header-info h1 {
+    font-size: 20px; font-weight: 700;
+    background: linear-gradient(90deg, #7eb8da, #a8d4f0, #7eb8da);
+    background-size: 200% 100%;
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    animation: shimmer 3s ease infinite;
+  }
+  @keyframes shimmer {
+    0%,100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+  }
+  .header-info .signature {
+    font-size: 12px; color: rgba(126, 184, 218, 0.6);
+    margin-top: 2px; letter-spacing: 1px;
+  }
+
+  /* ===== 语音模式开关 ===== */
+  .voice-toggle {
+    margin-left: auto; display: flex; align-items: center; gap: 8px;
+    font-size: 13px; color: rgba(255,255,255,0.4);
+  }
+  .voice-toggle label { cursor: pointer; user-select: none; }
+  .toggle-switch {
+    position: relative; width: 40px; height: 22px; cursor: pointer;
+  }
+  .toggle-switch input { display: none; }
+  .toggle-track {
+    width: 100%; height: 100%; border-radius: 11px;
+    background: rgba(255,255,255,0.1);
+    transition: background 0.3s;
+  }
+  .toggle-switch input:checked + .toggle-track {
+    background: rgba(126, 184, 218, 0.4);
+  }
+  .toggle-thumb {
+    position: absolute; top: 2px; left: 2px;
+    width: 18px; height: 18px; border-radius: 50%;
+    background: rgba(255,255,255,0.6);
+    transition: all 0.3s; pointer-events: none;
+  }
+  .toggle-switch input:checked ~ .toggle-thumb {
+    left: 20px; background: #7eb8da;
+    box-shadow: 0 0 8px rgba(126, 184, 218, 0.5);
+  }
+
+  /* ===== 聊天区 ===== */
+  .chat-area {
+    flex: 1; overflow-y: auto; padding: 20px 24px; scroll-behavior: smooth;
+  }
+  .chat-area::-webkit-scrollbar { width: 4px; }
+  .chat-area::-webkit-scrollbar-thumb {
+    background: rgba(126, 184, 218, 0.2); border-radius: 2px;
+  }
+
+  /* ===== 消息气泡 ===== */
+  .message {
+    display: flex; margin-bottom: 20px;
+    animation: fadeIn 0.3s ease;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .message.user { justify-content: flex-end; }
+  .message.assistant { justify-content: flex-start; }
+
+  .msg-avatar {
+    width: 36px; height: 36px; border-radius: 50%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; margin-top: 4px;
+  }
+  .message.assistant .msg-avatar {
+    background: linear-gradient(135deg, #1a3a5c, #2d5a8e);
+    margin-right: 12px; box-shadow: 0 0 12px rgba(45, 90, 142, 0.3);
+  }
+  .message.user .msg-avatar {
+    background: linear-gradient(135deg, #3a1a3c, #5e2d6e);
+    margin-left: 12px; order: 1; box-shadow: 0 0 12px rgba(94, 45, 110, 0.3);
+  }
+
+  .bubble {
+    max-width: 70%; padding: 14px 18px; border-radius: 18px;
+    font-size: 15px; line-height: 1.7; word-break: break-word;
+  }
+  .message.assistant .bubble {
+    background: rgba(26, 58, 92, 0.35);
+    border: 1px solid rgba(126, 184, 218, 0.12);
+    border-radius: 18px 18px 18px 4px; color: #d0e4f4;
+  }
+  .message.user .bubble {
+    background: rgba(94, 45, 110, 0.3);
+    border: 1px solid rgba(160, 100, 180, 0.15);
+    border-radius: 18px 18px 4px 18px; color: #e0d0e8;
+  }
+
+  /* ===== 打字指示器 ===== */
+  .typing-indicator { display: inline-flex; gap: 4px; padding: 4px 0; }
+  .typing-indicator span {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: rgba(126, 184, 218, 0.5);
+    animation: bounce 1.2s infinite;
+  }
+  .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+  .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); }
+    30% { transform: translateY(-6px); }
+  }
+
+  /* ===== 欢迎语 ===== */
+  .welcome {
+    text-align: center; padding: 40px 20px;
+    color: rgba(126, 184, 218, 0.4);
+  }
+  .welcome .sword { font-size: 40px; margin-bottom: 16px; }
+  .welcome h2 {
+    font-size: 18px; color: rgba(126, 184, 218, 0.6); margin-bottom: 8px;
+  }
+  .welcome p { font-size: 14px; line-height: 1.8; }
+
+  /* ===== 输入区 ===== */
+  .input-area {
+    padding: 16px 24px 24px;
+    background: rgba(10, 10, 18, 0.9);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid rgba(255,255,255,0.06);
+  }
+  .input-wrapper {
+    display: flex; gap: 12px; align-items: flex-end;
+  }
+  .input-wrapper textarea {
+    flex: 1; background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(126, 184, 218, 0.15);
+    border-radius: 16px; padding: 12px 18px; color: #e0e0e0;
+    font-size: 15px; font-family: inherit; resize: none; outline: none;
+    max-height: 120px; min-height: 44px; line-height: 1.5;
+    transition: border-color 0.3s;
+  }
+  .input-wrapper textarea:focus {
+    border-color: rgba(126, 184, 218, 0.4);
+  }
+  .input-wrapper textarea::placeholder {
+    color: rgba(255,255,255,0.25);
+  }
+
+  .btn {
+    width: 44px; height: 44px; border-radius: 50%; border: none;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: all 0.3s; flex-shrink: 0; font-size: 18px;
+  }
+  .send-btn {
+    background: linear-gradient(135deg, #1a3a5c, #2d5a8e);
+    color: #a8d4f0; box-shadow: 0 0 15px rgba(45, 90, 142, 0.3);
+  }
+  .send-btn:hover { transform: scale(1.08); box-shadow: 0 0 25px rgba(45, 90, 142, 0.5); }
+  .send-btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+  .mic-btn {
+    background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.5);
+    border: 1px solid rgba(255,255,255,0.1);
+  }
+  .mic-btn:hover {
+    background: rgba(126, 184, 218, 0.15);
+    border-color: rgba(126, 184, 218, 0.3);
+    color: #7eb8da;
+  }
+  .mic-btn.recording {
+    background: rgba(233, 69, 96, 0.3);
+    border-color: rgba(233, 69, 96, 0.5);
+    color: #e94560;
+    animation: pulse-mic 1.5s ease infinite;
+  }
+  @keyframes pulse-mic {
+    0%,100% { box-shadow: 0 0 10px rgba(233, 69, 96, 0.3); }
+    50% { box-shadow: 0 0 25px rgba(233, 69, 96, 0.6); }
+  }
+
+  /* ===== 语音波形 ===== */
+  .voice-wave {
+    position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 3px; padding: 8px 12px; margin-bottom: 8px;
+    background: rgba(10, 10, 18, 0.9);
+    border: 1px solid rgba(233, 69, 96, 0.3);
+    border-radius: 12px; white-space: nowrap;
+    font-size: 12px; color: rgba(233, 69, 96, 0.8);
+  }
+  .voice-wave.hidden { display: none; }
+
+  /* ===== 播放状态 ===== */
+  .speaking-indicator {
+    display: inline-block; margin-left: 8px;
+    font-size: 12px; color: rgba(126, 184, 218, 0.6);
+    animation: fadeIn 0.3s ease;
+  }
+
+  /* ===== 响应式 ===== */
+  @media (max-width: 600px) {
+    .bubble { max-width: 85%; }
+    .header { padding: 16px; }
+    .chat-area { padding: 16px; }
+    .input-area { padding: 12px 16px 20px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="particles"></canvas>
+
+<div class="app">
+  <div class="header">
+    <div class="avatar">⚔</div>
+    <div class="header-info">
+      <h1>阿良</h1>
+      <div class="signature">我叫阿良，善良的良，我是一名剑客。</div>
+    </div>
+    <div class="voice-toggle">
+      <label for="voiceToggle">语音</label>
+      <div class="toggle-switch">
+        <input type="checkbox" id="voiceToggle">
+        <div class="toggle-track"></div>
+        <div class="toggle-thumb"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="chat-area" id="chatArea">
+    <div class="welcome">
+      <div class="sword">⚔️</div>
+      <h2>「真正的强者，愿意以弱者的自由为边界，向更强者出剑。」</h2>
+      <p>有什么想聊的，尽管开口。<br>点击右下角麦克风，可以语音对话。</p>
+    </div>
+  </div>
+
+  <div class="input-area">
+    <div class="input-wrapper">
+      <textarea id="msgInput" placeholder="跟阿良说点什么..." rows="1"></textarea>
+      <div style="position:relative">
+        <div class="voice-wave hidden" id="voiceWave">🎤 正在听...</div>
+        <button class="btn mic-btn" id="micBtn" title="按住说话">🎤</button>
+      </div>
+      <button class="btn send-btn" id="sendBtn" title="发送">⚔</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== 粒子背景 =====
+const canvas = document.getElementById('particles');
+const ctx = canvas.getContext('2d');
+let particles = [];
+function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+resize();
+window.addEventListener('resize', resize);
+
+class Particle {
+  constructor() { this.reset(); }
+  reset() {
+    this.x = Math.random() * canvas.width;
+    this.y = Math.random() * canvas.height;
+    this.size = Math.random() * 1.5 + 0.3;
+    this.speedX = (Math.random() - 0.5) * 0.3;
+    this.speedY = (Math.random() - 0.5) * 0.3;
+    this.opacity = Math.random() * 0.3 + 0.05;
+    this.hue = 200 + Math.random() * 40;
+  }
+  update() {
+    this.x += this.speedX; this.y += this.speedY;
+    if (this.x < 0 || this.x > canvas.width) this.speedX *= -1;
+    if (this.y < 0 || this.y > canvas.height) this.speedY *= -1;
+  }
+  draw() {
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fillStyle = `hsla(${this.hue}, 50%, 60%, ${this.opacity})`;
+    ctx.fill();
+  }
+}
+for (let i = 0; i < 60; i++) particles.push(new Particle());
+function animate() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  particles.forEach(p => { p.update(); p.draw(); });
+  requestAnimationFrame(animate);
+}
+animate();
+
+// ===== 聊天核心 =====
+const chatArea = document.getElementById('chatArea');
+const msgInput = document.getElementById('msgInput');
+const sendBtn = document.getElementById('sendBtn');
+const micBtn = document.getElementById('micBtn');
+const voiceToggle = document.getElementById('voiceToggle');
+const voiceWave = document.getElementById('voiceWave');
+const messages = [];
+let isGenerating = false;
+let isRecording = false;
+
+msgInput.addEventListener('input', () => {
+  msgInput.style.height = 'auto';
+  msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + 'px';
+});
+msgInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+sendBtn.addEventListener('click', sendMessage);
+
+function scrollToBottom() { chatArea.scrollTop = chatArea.scrollHeight; }
+
+function addMessage(role, content, isStreaming = false) {
+  const div = document.createElement('div');
+  div.className = `message ${role}`;
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar';
+  avatar.textContent = role === 'user' ? '你' : '⚔';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  if (isStreaming) {
+    bubble.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+  } else {
+    bubble.textContent = content;
+  }
+  if (role === 'user') { div.appendChild(bubble); div.appendChild(avatar); }
+  else { div.appendChild(avatar); div.appendChild(bubble); }
+  const welcome = chatArea.querySelector('.welcome');
+  if (welcome) welcome.remove();
+  chatArea.appendChild(div);
+  scrollToBottom();
+  return bubble;
+}
+
+function appendToBubble(bubble, text) {
+  const indicator = bubble.querySelector('.typing-indicator');
+  if (indicator) indicator.remove();
+  bubble.textContent += text;
+  scrollToBottom();
+}
+
+async function sendMessage(textOverride) {
+  const text = textOverride || msgInput.value.trim();
+  if (!text || isGenerating) return;
+  isGenerating = true;
+  sendBtn.disabled = true;
+  if (!textOverride) { msgInput.value = ''; msgInput.style.height = 'auto'; }
+
+  messages.push({ role: 'user', content: text });
+  addMessage('user', text);
+  const bubble = addMessage('assistant', '', true);
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages })
+    });
+    if (!res.ok) throw new Error('请求失败');
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let assistantText = '';
+    let buffer = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.slice(6));
+        if (data.type === 'text') {
+          assistantText += data.content;
+          appendToBubble(bubble, data.content);
+        } else if (data.type === 'error') {
+          appendToBubble(bubble, data.content);
+        }
+      }
+    }
+
+    if (assistantText) {
+      messages.push({ role: 'assistant', content: assistantText });
+      // 语音模式自动播放
+      if (voiceToggle.checked) {
+        playTTS(assistantText, bubble);
+      }
+    }
+  } catch (err) {
+    const indicator = bubble.querySelector('.typing-indicator');
+    if (indicator) indicator.remove();
+    bubble.textContent = '剑气暂时散了，稍后再试。';
+  }
+
+  isGenerating = false;
+  sendBtn.disabled = false;
+  msgInput.focus();
+}
+
+// ===== TTS 语音播放 =====
+let currentAudio = null;
+
+async function playTTS(text, bubble) {
+  // 添加播放指示
+  let indicator = bubble.querySelector('.speaking-indicator');
+  if (!indicator) {
+    indicator = document.createElement('span');
+    indicator.className = 'speaking-indicator';
+    indicator.textContent = '🔊';
+    bubble.appendChild(indicator);
+  }
+
+  // 清理文本：去掉括号里的动作描写
+  const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
+
+  // 先尝试阿里云 TTS（服务端）
+  try {
+    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+
+    const res = await fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: cleanText }),
+    });
+
+    if (res.ok) {
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      currentAudio = new Audio(url);
+      currentAudio.play();
+      currentAudio.onended = () => {
+        indicator.remove();
+        URL.revokeObjectURL(url);
+        currentAudio = null;
+        if (voiceToggle.checked && !isRecording) startRecording();
+      };
+      currentAudio.onerror = () => { indicator.remove(); fallbackTTS(cleanText, indicator); };
+      return;
+    }
+  } catch (e) { /* 网络错误，降级 */ }
+
+  // 降级：浏览器内置 TTS
+  fallbackTTS(cleanText, indicator);
+}
+
+function fallbackTTS(text, indicator) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = 'zh-CN';
+  utter.rate = 1.1;
+  utter.pitch = 0.9;
+
+  const voices = speechSynthesis.getVoices();
+  const zhVoice = voices.find(v => v.lang.includes('zh') && v.name.toLowerCase().includes('male'))
+    || voices.find(v => v.lang.includes('zh'))
+    || voices.find(v => v.lang.includes('zh-CN'));
+  if (zhVoice) utter.voice = zhVoice;
+
+  utter.onend = () => {
+    indicator.remove();
+    if (voiceToggle.checked && !isRecording) startRecording();
+  };
+  utter.onerror = () => indicator.remove();
+  speechSynthesis.speak(utter);
+}
+
+if ('speechSynthesis' in window) {
+  speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+}
+
+// ===== 语音识别 (Web Speech API) =====
+let recognition = null;
+
+function initSpeechRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    micBtn.title = '浏览器不支持语音识别（请用 Chrome/Edge）';
+    micBtn.style.opacity = '0.3';
+    return null;
+  }
+  const rec = new SpeechRecognition();
+  rec.lang = 'zh-CN';
+  rec.continuous = false;
+  rec.interimResults = true;
+
+  rec.onresult = (event) => {
+    let final = '', interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) final += event.results[i][0].transcript;
+      else interim += event.results[i][0].transcript;
+    }
+    if (final) {
+      stopRecording();
+      sendMessage(final);
+    } else if (interim) {
+      msgInput.value = interim;
+    }
+  };
+
+  rec.onerror = (event) => {
+    console.log('Speech error:', event.error);
+    stopRecording();
+  };
+
+  rec.onend = () => {
+    if (isRecording) stopRecording();
+  };
+
+  return rec;
+}
+
+function startRecording() {
+  if (!recognition) recognition = initSpeechRecognition();
+  if (!recognition || isRecording) return;
+  try {
+    recognition.start();
+    isRecording = true;
+    micBtn.classList.add('recording');
+    voiceWave.classList.remove('hidden');
+    micBtn.textContent = '⏹';
+  } catch (e) {}
+}
+
+function stopRecording() {
+  if (!recognition || !isRecording) return;
+  try { recognition.stop(); } catch (e) {}
+  isRecording = false;
+  micBtn.classList.remove('recording');
+  voiceWave.classList.add('hidden');
+  micBtn.textContent = '🎤';
+}
+
+// 麦克风按钮 - 点击切换录音
+micBtn.addEventListener('click', () => {
+  if (isRecording) stopRecording();
+  else startRecording();
+});
+
+// 语音模式开关
+voiceToggle.addEventListener('change', () => {
+  if (voiceToggle.checked) {
+    // 开启语音模式，自动开始录音
+    startRecording();
+  } else {
+    stopRecording();
+    speechSynthesis.cancel();
+  }
+});
+</script>
+</body>
+</html>
