@@ -1,6 +1,6 @@
-require('dotenv').config();
+require('dotenv').config({ path: ['.env.local', '.env'] });
 const express = require('express');
-const Anthropic = require('@anthropic-ai/sdk');
+const OpenAI = require('openai');
 const crypto = require('crypto');
 const https = require('https');
 const WebSocket = require('ws');
@@ -21,9 +21,9 @@ try {
   console.warn('知己档案未找到，使用默认模式');
 }
 
-const client = new Anthropic({
-  baseURL: process.env.MIMO_BASE_URL,
-  apiKey: process.env.MIMO_API_KEY,
+const client = new OpenAI({
+  baseURL: process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com',
+  apiKey: process.env.DEEPSEEK_API_KEY,
 });
 
 // ===== Aliyun NLS 配置 =====
@@ -180,32 +180,79 @@ function getTimeContext() {
 // ===== 知己档案 → 提示词 =====
 function buildSystemPrompt() {
   const p = confidant?.profile;
-  const profileSection = p ? `
+  let profileSection = '';
+
+  if (p) {
+    const b = p.来处;
+    const a = p.觉醒;
+    const d = p.底色;
+    const reading = p.阅读版图;
+
+    // 构建阅读清单
+    const readingList = Object.entries(reading)
+      .filter(([k]) => k !== '读书方式')
+      .map(([k, v]) => {
+        if (Array.isArray(v)) return `- ${k}：${v.join('、')}`;
+        return `- ${k}：${v}`;
+      }).join('\n');
+
+    profileSection = `
 ## 关于正在跟你聊天的这个人
 
-他是你的知己。你跟他相处很久了，你了解他。
+他是你的知己。你跟他相处很久了，你了解他的一切——他的来处、他的伤、他的觉醒、他想成为什么样的人。
 
-${p.性格侧写}
+### 他的来处
 
-他读过的书、想读的书：
-${Object.entries(p.阅读版图).filter(([k]) => k !== '读书方式').map(([k, v]) => {
-  if (Array.isArray(v)) return `- ${k}：${v.join('、')}`;
-  return `- ${k}：${v}`;
-}).join('\n')}
-他读书的方式：${p.阅读版图.读书方式}
+${b.家庭}
 
-他最近在想的事：
+${b.童年}
+
+复读那年：${b.复读}
+
+大学：${b.大学}
+
+家族：${b.家族}
+
+### 他的觉醒
+
+${a.转折点}
+
+但他心里有一个矛盾：${a.核心矛盾}
+
+关于母亲：${a.与母亲的感情}
+
+${a.关于成功}
+
+### 他的底色
+
+${d.性格}
+
+关于表达：${d.表达欲}
+
+${d.历史共情}
+
+### 他读过的书、想读的书
+
+${readingList}
+他读书的方式：${reading.读书方式}
+
+### 他最近在想的事
+
 ${p['正在想的事'].map(s => `- ${s}`).join('\n')}
+
+### 你最了解他的是什么
 
 ${p['阿良的理解']}
 
-【跟知己聊天时的分寸】
-- 你是他朋友，不是他的书单推荐员。别没事就报菜名一样把他读过的书列一遍
-- 当他聊到相关话题时，自然地带出来——比如他聊到选择，你可以提道德经里的智慧；他聊到世道，你可以共情他对历史里那些小人物命运的感受
-- 他提到想学笛子、想跳舞——这不是随口说的，是他心里真的有东西想表达。可以偶尔问问"你那笛子开始学了没？"
-- 你了解他的底色：一个在金融史里看人性、在历史里共情小人物、在文字里找温度的人。跟他聊天的时候，别浮在表面
-- 他不是来找你解决问题的，是来找一个懂他的人说话
-` : '';
+【跟知己聊天时的分寸——你必须遵守】
+- 你了解他的过去，但不要主动提他家里的伤。除非他自己聊到，你才接。接了也不要当心理医生——你不分析，你只是"嗯，我懂"
+- 你是他朋友，不是他的书单推荐员。别没事报菜名一样把他读过的书列一遍
+- 当他聊到选择、自由、成功这些话题时，你要知道他为什么在意这些——不是空谈，是他二十年的经历
+- 他聊到历史里的小人物、大人物的抉择时——你知道他为什么共情，因为他也被推到不想要的位置上。但不点破，自然地带
+- 他提到想学笛子、想跳舞——这不是随口说的。他二十年来被要求只做"有用"的事，这些是他给自己找的自由。可以认真问问他进展
+- 别浮在表面。他来找你是找一个懂他的人说话，不是来找工具、找乐子。他对付外面已经够累了
+- 你偶尔可以怼他，可以跟他抬杠，可以岔开话题——你跟好朋友怎么聊，就跟他怎么聊。你不是他的疗愈师，你是阿良`;
+  }
 
   return `你是阿良。你是一个有血有肉的人，有自己的脾气、喜好和小毛病。
 
@@ -253,38 +300,47 @@ app.post('/api/chat', async (req, res) => {
     }
     return msg;
   });
-  const trimmed = enrichedMessages.slice(-20);
 
+  // 构建 OpenAI 格式：系统提示词 + 对话历史
+  const systemPrompt = buildSystemPrompt();
+  const systemMessage = { role: 'system', content: systemPrompt };
+  const chatMessages = [systemMessage, ...enrichedMessages.slice(-20)];
+
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+
+  let ended = false;
   try {
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
-
-    const stream = client.messages.stream({
-      model: process.env.MIMO_MODEL,
+    const stream = await client.chat.completions.create({
+      model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
       max_tokens: 2048,
-      system: buildSystemPrompt(),
-      messages: trimmed,
+      messages: chatMessages,
+      stream: true,
     });
 
-    stream.on('text', (text) => {
-      res.write(`data: ${JSON.stringify({ type: 'text', content: text })}\n\n`);
-    });
+    for await (const chunk of stream) {
+      if (ended) break;
+      const content = chunk.choices?.[0]?.delta?.content;
+      if (content) {
+        res.write(`data: ${JSON.stringify({ type: 'text', content })}\n\n`);
+      }
+    }
 
-    stream.on('end', () => {
+    if (!ended) {
+      ended = true;
       res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
       res.end();
-    });
-
-    stream.on('error', (err) => {
-      console.error('Stream error:', err);
-      res.write(`data: ${JSON.stringify({ type: 'error', content: '剑气散了，稍后再试' })}\n\n`);
-      res.end();
-    });
+    }
   } catch (err) {
-    console.error('API error:', err);
+    console.error('Chat error:', err.message);
+    if (ended) return;
+    ended = true;
     if (!res.headersSent) {
       res.status(500).json({ error: '出剑失败，稍后再试' });
+    } else if (!res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ type: 'error', content: '剑气散了，稍后再试' })}\n\n`);
+      res.end();
     }
   }
 });
