@@ -1,0 +1,25 @@
+{
+  "name": "aliang-agent",
+  "version": "0.1.0",
+  "description": "阿良 — 基于《剑来》角色的智能交互体",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "keywords": [
+    "ai",
+    "chat",
+    "mimo",
+    "aliang"
+  ],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "dotenv": "^17.4.2",
+    "express": "^5.2.1",
+    "openai": "^6.37.0",
+    "ws": "^8.20.0"
+  }
+}

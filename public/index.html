@@ -1,0 +1,1214 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>阿良 — 江湖酒馆</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Serif SC', serif;
+    background: #1a1410;
+    color: #d4c5b2;
+    height: 100vh; overflow: hidden;
+  }
+
+  /* ===== 水墨背景 ===== */
+  .ink-layer {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+    z-index: 0; pointer-events: none; overflow: hidden;
+  }
+  .ink-dot {
+    position: absolute; border-radius: 50%;
+    background: radial-gradient(circle, rgba(184,134,11,0.06) 0%, transparent 70%);
+    filter: blur(50px);
+    animation: inkSpread 25s infinite ease-in-out;
+  }
+  .ink-dot:nth-child(1) { width: 400px; height: 400px; top: -5%; left: -8%; }
+  .ink-dot:nth-child(2) { width: 350px; height: 350px; top: 55%; right: -10%; animation-delay: 8s; }
+  .ink-dot:nth-child(3) { width: 300px; height: 300px; bottom: -8%; left: 20%; animation-delay: 16s; }
+  @keyframes inkSpread {
+    0%, 100% { transform: scale(1); opacity: 0.6; }
+    50% { transform: scale(1.4); opacity: 1; }
+  }
+  .far-mountain {
+    position: absolute; bottom: 0; width: 100%; height: 180px;
+    background: linear-gradient(to top, rgba(26,20,16,0.4) 0%, rgba(26,20,16,0.1) 40%, transparent 100%);
+  }
+  .dust {
+    position: absolute; width: 1.5px; height: 1.5px; border-radius: 50%;
+    background: rgba(201,168,124,0.25);
+    animation: dustFloat linear infinite;
+  }
+  .dust:nth-child(5) { top: 15%; left: 25%; animation-duration: 14s; }
+  .dust:nth-child(6) { top: 30%; left: 60%; animation-duration: 16s; animation-delay: 3s; }
+  .dust:nth-child(7) { top: 55%; left: 15%; animation-duration: 13s; animation-delay: 6s; }
+  .dust:nth-child(8) { top: 70%; left: 75%; animation-duration: 15s; animation-delay: 9s; }
+  .dust:nth-child(9) { top: 10%; left: 80%; animation-duration: 17s; animation-delay: 2s; }
+  .dust:nth-child(10) { top: 45%; left: 40%; animation-duration: 11s; animation-delay: 5s; }
+  @keyframes dustFloat {
+    0% { transform: translateY(0) translateX(0); opacity: 0; }
+    10% { opacity: 0.7; }
+    90% { opacity: 0.7; }
+    100% { transform: translateY(-80vh) translateX(30px); opacity: 0; }
+  }
+
+  /* ===== 模式容器 ===== */
+  .mode { position: relative; z-index: 1; height: 100vh; }
+  .mode.hidden { display: none; }
+
+  /* ================================================================ */
+  /*  通话模式                                                        */
+  /* ================================================================ */
+  .call-container {
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; height: 100%; padding: 40px 20px;
+    max-width: 500px; margin: 0 auto;
+  }
+
+  /* 头像区域 */
+  .call-avatar-wrap {
+    position: relative; width: 160px; height: 160px; margin-bottom: 28px;
+  }
+  .call-avatar {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 100px; height: 100px; border-radius: 50%;
+    background: url('/avatar.jpg') center/cover;
+    border: 1.5px solid rgba(184,134,11,0.3);
+    
+    z-index: 3; overflow: hidden;
+    box-shadow: 0 0 30px rgba(184,134,11,0.15);
+    cursor: pointer; user-select: none;
+    transition: transform 0.3s;
+  }
+  .call-avatar:active { transform: translate(-50%, -50%) scale(0.95); }
+
+  /* 光环 */
+  .ring {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    border-radius: 50%; border: 1px solid rgba(184,134,11,0.15);
+    transition: all 0.5s;
+  }
+  .ring-1 { width: 120px; height: 120px; z-index: 2; }
+  .ring-2 { width: 140px; height: 140px; z-index: 1; }
+  .ring-3 { width: 162px; height: 162px; z-index: 0; }
+
+  /* 状态: IDLE — 微弱呼吸 */
+  .state-idle .ring-1 { animation: ringBreathe 3s ease-in-out infinite; }
+  .state-idle .ring-2 { animation: ringBreathe 3s ease-in-out infinite 0.5s; }
+  .state-idle .ring-3 { animation: ringBreathe 3s ease-in-out infinite 1s; }
+  @keyframes ringBreathe {
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.3; }
+    50% { transform: translate(-50%, -50%) scale(1.06); opacity: 0.7; }
+  }
+
+  /* 状态: LISTENING — 暖金呼吸 + 微扩 */
+  .state-listening .ring-1 {
+    animation: ringListen 2s ease-in-out infinite;
+    border-color: rgba(201,168,124,0.4);
+    box-shadow: 0 0 20px rgba(201,168,124,0.1);
+  }
+  .state-listening .ring-2 {
+    animation: ringListen 2s ease-in-out infinite 0.4s;
+    border-color: rgba(201,168,124,0.3);
+  }
+  .state-listening .ring-3 {
+    animation: ringListen 2s ease-in-out infinite 0.8s;
+    border-color: rgba(201,168,124,0.2);
+  }
+  .state-listening .call-avatar {
+    box-shadow: 0 0 40px rgba(201,168,124,0.25);
+    border-color: rgba(201,168,124,0.5);
+  }
+  @keyframes ringListen {
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.5; }
+    50% { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
+  }
+
+  /* 状态: PROCESSING — 旋转脉冲 */
+  .state-processing .ring-1 {
+    animation: ringSpin 1.5s linear infinite;
+    border-color: rgba(184,134,11,0.5);
+    border-style: dashed;
+  }
+  .state-processing .ring-2 {
+    animation: ringSpin 2s linear infinite reverse;
+    border-color: rgba(184,134,11,0.35);
+  }
+  .state-processing .ring-3 {
+    animation: ringPulse 1.5s ease-in-out infinite;
+    border-color: rgba(184,134,11,0.25);
+  }
+  .state-processing .call-avatar {
+    box-shadow: 0 0 35px rgba(184,134,11,0.3);
+    border-color: rgba(184,134,11,0.5);
+  }
+  @keyframes ringSpin {
+    0% { transform: translate(-50%, -50%) rotate(0deg); }
+    100% { transform: translate(-50%, -50%) rotate(360deg); }
+  }
+  @keyframes ringPulse {
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.4; }
+    50% { transform: translate(-50%, -50%) scale(1.1); opacity: 0.8; }
+  }
+
+  /* 状态: SPEAKING — 声波扩散 */
+  .state-speaking .ring-1 {
+    animation: ringSpeak 1s ease-out infinite;
+    border-color: rgba(184,134,11,0.6);
+    box-shadow: 0 0 25px rgba(184,134,11,0.15);
+  }
+  .state-speaking .ring-2 {
+    animation: ringSpeak 1s ease-out infinite 0.3s;
+    border-color: rgba(184,134,11,0.4);
+  }
+  .state-speaking .ring-3 {
+    animation: ringSpeak 1s ease-out infinite 0.6s;
+    border-color: rgba(184,134,11,0.25);
+  }
+  .state-speaking .call-avatar {
+    box-shadow: 0 0 50px rgba(184,134,11,0.35);
+    border-color: rgba(184,134,11,0.6);
+    animation: avatarGlow 0.8s ease-in-out infinite;
+  }
+  @keyframes ringSpeak {
+    0% { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
+    100% { transform: translate(-50%, -50%) scale(1.25); opacity: 0; }
+  }
+  @keyframes avatarGlow {
+    0%, 100% { box-shadow: 0 0 35px rgba(184,134,11,0.25); }
+    50% { box-shadow: 0 0 60px rgba(184,134,11,0.5); }
+  }
+
+  /* 名字 */
+  .call-name {
+    font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
+    font-size: 24px; color: #c9a87c; letter-spacing: 6px;
+    margin-bottom: 6px;
+  }
+
+  /* 状态文字 */
+  .call-status {
+    font-size: 14px; color: rgba(201,168,124,0.5);
+    margin-bottom: 32px; letter-spacing: 3px;
+    transition: color 0.4s;
+  }
+  .state-listening .call-status { color: rgba(201,168,124,0.8); }
+  .state-processing .call-status { color: rgba(184,134,11,0.7); }
+  .state-speaking .call-status { color: rgba(184,134,11,0.85); }
+
+  /* 字幕区 */
+  .call-subtitle {
+    width: 100%; max-width: 400px; min-height: 60px;
+    text-align: center; margin-bottom: 36px;
+  }
+  .subtitle-line {
+    font-size: 14px; line-height: 1.8; padding: 4px 0;
+    animation: fadeIn 0.3s ease;
+  }
+  .subtitle-line.user { color: rgba(201,168,124,0.4); font-size: 13px; }
+  .subtitle-line.assistant { color: rgba(212,197,178,0.7); }
+  .subtitle-line.streaming { color: rgba(184,134,11,0.6); }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* 按钮区 */
+  .call-controls {
+    display: flex; gap: 20px;
+  }
+  .call-btn {
+    width: 56px; height: 56px; border-radius: 50%; border: none;
+    cursor: pointer; 
+    font-size: 13px; letter-spacing: 1px;
+    transition: all 0.3s; color: rgba(201,168,124,0.6);
+    background: rgba(36,30,24,0.7);
+    border: 1px solid rgba(201,168,124,0.12);
+  }
+  .call-btn:hover {
+    background: rgba(184,134,11,0.1);
+    border-color: rgba(184,134,11,0.3);
+    color: #c9a87c;
+  }
+  .hangup-btn {
+    background: rgba(180,60,40,0.15);
+    border-color: rgba(180,60,40,0.25);
+    color: rgba(200,120,100,0.6);
+  }
+  .hangup-btn:hover {
+    background: rgba(180,60,40,0.25);
+    border-color: rgba(180,60,40,0.4);
+    color: rgba(220,140,120,0.8);
+  }
+  .hangup-btn.active {
+    background: rgba(40,130,80,0.15);
+    border-color: rgba(40,180,100,0.3);
+    color: rgba(100,200,140,0.7);
+  }
+  .hangup-btn.active:hover {
+    background: rgba(40,130,80,0.25);
+    border-color: rgba(40,180,100,0.5);
+    color: rgba(120,220,160,0.9);
+  }
+
+  /* ================================================================ */
+  /*  聊天模式                                                        */
+  /* ================================================================ */
+  .chat-container {
+    display: flex; flex-direction: column; height: 100%;
+    max-width: 800px; margin: 0 auto;
+  }
+  .chat-header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 18px 24px;
+    background: linear-gradient(180deg, rgba(26,20,16,0.95) 60%, rgba(26,20,16,0));
+  }
+  .chat-header .deco {
+    font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
+    font-size: 28px; color: rgba(184,134,11,0.5); flex-shrink: 0;
+  }
+  .chat-avatar-small {
+    width: 40px; height: 40px; border-radius: 50%;
+    background: url('/avatar.jpg') center/cover;
+    border: 1px solid rgba(184,134,11,0.3);
+	    overflow: hidden;
+    
+    font-size: 18px; flex-shrink: 0;
+    box-shadow: 0 0 12px rgba(184,134,11,0.12);
+  }
+  .chat-header-info h1 {
+    font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
+    font-size: 20px; font-weight: 400; color: #c9a87c; letter-spacing: 4px;
+  }
+  .chat-header-info .sig {
+    font-size: 10px; color: rgba(184,134,11,0.35); letter-spacing: 2px;
+  }
+  .chat-call-btn {
+    margin-left: auto; font-size: 12px; letter-spacing: 1px;
+    color: rgba(201,168,124,0.5); cursor: pointer; user-select: none;
+    padding: 6px 14px; border-radius: 14px;
+    border: 1px solid rgba(201,168,124,0.15);
+    background: rgba(36,30,24,0.5);
+    transition: all 0.3s;
+  }
+  .chat-call-btn:hover {
+    color: #c9a87c; border-color: rgba(184,134,11,0.35);
+    background: rgba(184,134,11,0.08);
+  }
+
+  .chat-area {
+    flex: 1; overflow-y: auto; padding: 20px 24px; scroll-behavior: smooth;
+  }
+  .chat-area::-webkit-scrollbar { width: 3px; }
+  .chat-area::-webkit-scrollbar-track { background: transparent; }
+  .chat-area::-webkit-scrollbar-thumb { background: rgba(184,134,11,0.12); border-radius: 2px; }
+
+  /* 欢迎页 */
+  .welcome {
+    text-align: center; padding: 50px 20px;
+  }
+  .welcome .sword-deco {
+    font-size: 44px; color: rgba(184,134,11,0.2); margin-bottom: 18px;
+    letter-spacing: 8px;
+  }
+  .welcome blockquote {
+    font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
+    font-size: 16px; color: rgba(201,168,124,0.4); margin-bottom: 10px;
+    letter-spacing: 2px; line-height: 2;
+  }
+  .welcome .divider {
+    width: 50px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(184,134,11,0.2), transparent);
+    margin: 16px auto;
+  }
+  .welcome .hint { font-size: 13px; color: rgba(201,168,124,0.25); line-height: 2; }
+
+  /* 消息气泡 */
+  .message { display: flex; margin-bottom: 20px; animation: msgIn 0.3s ease; }
+  @keyframes msgIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .message.user { justify-content: flex-end; }
+  .msg-avatar-small {
+    width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+    
+    font-size: 13px; margin-top: 5px;
+  }
+  .message.assistant .msg-avatar-small {
+    background: url('/avatar.jpg') center/cover;
+    border: 1px solid rgba(184,134,11,0.2); margin-right: 10px;
+  }
+  .message.user .msg-avatar-small {
+    background: linear-gradient(135deg, #2d1f1a, #4a3028);
+    border: 1px solid rgba(201,168,124,0.15); margin-left: 10px; order: 1;
+  }
+  .bubble {
+    max-width: 70%; padding: 11px 15px; border-radius: 4px;
+    font-size: 14px; line-height: 1.7; word-break: break-word;
+  }
+  .message.assistant .bubble {
+    background: rgba(36,30,24,0.7); border-left: 2px solid rgba(184,134,11,0.3);
+    border-radius: 2px 4px 4px 2px; color: #d4c5b2;
+  }
+  .message.user .bubble {
+    background: rgba(184,134,11,0.07); border-right: 2px solid rgba(184,134,11,0.15);
+    border-radius: 4px 2px 2px 4px; color: #d4c5b2;
+  }
+
+  .typing-indicator { display: inline-flex; gap: 4px; padding: 3px 0; }
+  .typing-indicator span {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: rgba(184,134,11,0.4); animation: bounce 1.2s infinite;
+  }
+  .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
+  .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
+  @keyframes bounce {
+    0%, 60%, 100% { transform: translateY(0); }
+    30% { transform: translateY(-5px); }
+  }
+
+  .chat-input-area {
+    padding: 14px 24px 22px;
+    background: linear-gradient(0deg, rgba(26,20,16,0.95) 60%, rgba(26,20,16,0));
+  }
+  .chat-input-wrap { display: flex; gap: 10px; align-items: flex-end; }
+  .chat-input-wrap textarea {
+    flex: 1; background: rgba(36,30,24,0.6);
+    border: 1px solid rgba(184,134,11,0.1); border-radius: 4px;
+    padding: 10px 14px; color: #d4c5b2; font-size: 14px;
+    font-family: inherit; resize: none; outline: none;
+    max-height: 100px; min-height: 42px; line-height: 1.6;
+    transition: border-color 0.3s;
+  }
+  .chat-input-wrap textarea:focus { border-color: rgba(184,134,11,0.3); }
+  .chat-input-wrap textarea::placeholder { color: rgba(201,168,124,0.18); }
+  .chat-send-btn {
+    width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer;
+    background: url('/avatar.jpg') center/cover;
+    color: #c9a87c; font-size: 16px;
+    border: 1px solid rgba(184,134,11,0.25);
+    box-shadow: 0 0 10px rgba(184,134,11,0.08);
+    transition: all 0.3s; flex-shrink: 0;
+  }
+  .chat-send-btn:hover {
+    transform: scale(1.05); box-shadow: 0 0 18px rgba(184,134,11,0.2);
+  }
+  .chat-send-btn:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
+
+  /* ===== 响应式 ===== */
+  @media (max-width: 600px) {
+    .call-avatar-wrap { width: 130px; height: 130px; margin-bottom: 20px; }
+    .call-avatar { width: 80px; height: 80px; font-size: 32px; }
+    .ring-1 { width: 96px; height: 96px; }
+    .ring-2 { width: 112px; height: 112px; }
+    .ring-3 { width: 130px; height: 130px; }
+    .call-name { font-size: 20px; }
+    .call-subtitle { max-width: 90%; }
+    .bubble { max-width: 85%; }
+    .chat-header { padding: 14px 16px; }
+    .chat-area { padding: 14px 16px; }
+    .chat-input-area { padding: 10px 16px 18px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- 水墨背景 -->
+<div class="ink-layer">
+  <div class="ink-dot"></div>
+  <div class="ink-dot"></div>
+  <div class="ink-dot"></div>
+  <div class="far-mountain"></div>
+  <div class="dust"></div><div class="dust"></div><div class="dust"></div>
+  <div class="dust"></div><div class="dust"></div><div class="dust"></div>
+</div>
+
+<!-- ================================================================ -->
+<!--  通话模式                                                        -->
+<!-- ================================================================ -->
+<div id="callMode" class="mode call-container state-idle">
+  <div class="call-avatar-wrap" id="avatarWrap">
+    <div class="ring ring-3"></div>
+    <div class="ring ring-2"></div>
+    <div class="ring ring-1"></div>
+    <div class="call-avatar" id="avatarBtn"></div>
+  </div>
+
+  <div class="call-name">阿良</div>
+  <div class="call-status" id="callStatus">轻触头像开始</div>
+
+  <div class="call-subtitle" id="callSubtitle"></div>
+
+  <div class="call-controls">
+    <button class="call-btn" id="toChatBtn" title="文字模式">文字</button>
+    <button class="call-btn hangup-btn" id="hangupBtn" title="接听">&#9743;</button>
+  </div>
+</div>
+
+<!-- ================================================================ -->
+<!--  聊天模式（默认隐藏）                                              -->
+<!-- ================================================================ -->
+<div id="chatMode" class="mode chat-container hidden">
+  <div class="chat-header">
+    <span class="deco">「</span>
+    <div class="chat-avatar-small"></div>
+    <div class="chat-header-info">
+      <h1>阿良</h1>
+      <div class="sig">我叫阿良，善良的良，我是一名剑客。</div>
+    </div>
+    <span class="deco">」</span>
+    <div class="chat-call-btn" id="toCallBtn">语音通话</div>
+  </div>
+
+  <div class="chat-area" id="chatArea">
+    <div class="welcome">
+      <div class="sword-deco">&#9876;&#65039;</div>
+      <blockquote>真正的强者，愿意以弱者的自由为边界，向更强者出剑。</blockquote>
+      <div class="divider"></div>
+      <p class="hint">酒已温好，想聊什么尽管开口。</p>
+    </div>
+  </div>
+
+  <div class="chat-input-area">
+    <div class="chat-input-wrap">
+      <textarea id="msgInput" placeholder="跟阿良说点什么..." rows="1"></textarea>
+      <button class="chat-send-btn" id="sendBtn" title="发送">&#9876;</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ==================================================================
+//  全局状态
+// ==================================================================
+const messages = [];           // 对话历史（通话和聊天共享）
+let isGenerating = false;
+
+// ==================================================================
+//  模式切换
+// ==================================================================
+const callMode = document.getElementById('callMode');
+const chatMode = document.getElementById('chatMode');
+const toChatBtn = document.getElementById('toChatBtn');
+const toCallBtn = document.getElementById('toCallBtn');
+let currentMode = 'call';
+
+function switchMode(mode) {
+  currentMode = mode;
+  if (mode === 'chat') {
+    callMode.classList.add('hidden');
+    chatMode.classList.remove('hidden');
+    // 挂断通话
+    hangup();
+    msgInput.focus();
+  } else {
+    chatMode.classList.add('hidden');
+    callMode.classList.remove('hidden');
+    // 如果在通话中，恢复听
+    if (callState === 'IDLE') startCall();
+  }
+}
+toChatBtn.addEventListener('click', () => switchMode('chat'));
+toCallBtn.addEventListener('click', () => switchMode('call'));
+
+// ==================================================================
+//  通话状态机: IDLE → LISTENING → PROCESSING → SPEAKING → LISTENING
+// ==================================================================
+const avatarWrap = document.getElementById('avatarWrap');
+const avatarBtn = document.getElementById('avatarBtn');
+const callStatus = document.getElementById('callStatus');
+const callSubtitle = document.getElementById('callSubtitle');
+const hangupBtn = document.getElementById('hangupBtn');
+let callState = 'IDLE';        // IDLE | LISTENING | PROCESSING | SPEAKING
+let recognition = null;
+let isRecording = false;
+let restartAttempts = 0;       // 重启计数，防止无限重试
+let ttsQueue = [];
+let ttsPlaying = false;
+let currentAudio = null;
+let currentStreamBubble = null; // for subtitle updates during streaming
+
+const STATE_CLASSES = {
+  IDLE: 'state-idle',
+  LISTENING: 'state-listening',
+  PROCESSING: 'state-processing',
+  SPEAKING: 'state-speaking'
+};
+const STATE_TEXT = {
+  IDLE: '轻触头像开始',
+  LISTENING: '正在听...',
+  PROCESSING: '容我想想...',
+  SPEAKING: '阿良在说...'
+};
+
+function setCallState(state) {
+  callState = state;
+  // 更新光环动画 class
+  Object.values(STATE_CLASSES).forEach(c => avatarWrap.classList.remove(c));
+  avatarWrap.classList.add(STATE_CLASSES[state]);
+  // 更新状态文字
+  callStatus.textContent = STATE_TEXT[state];
+}
+
+// 解锁音频上下文 — 必须在用户手势中调用，绕过 Chrome 自动播放限制
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return;
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (AudioContext) {
+      const ctx = new AudioContext();
+      if (ctx.state === 'suspended') ctx.resume();
+      // 播放一个静音信号来"激活"音频通道
+      const buf = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(ctx.destination);
+      src.start(0);
+      src.onended = () => ctx.close();
+    }
+    // 同时预热 speechSynthesis
+    if ('speechSynthesis' in window) {
+      speechSynthesis.resume();
+      const warmUp = new SpeechSynthesisUtterance('');
+      warmUp.volume = 0;
+      warmUp.rate = 2;
+      speechSynthesis.speak(warmUp);
+    }
+    audioUnlocked = true;
+  } catch (e) {
+    console.log('Audio unlock failed:', e);
+  }
+}
+
+// 阿良开场白
+const GREETINGS = [
+  '嘿，来了？我是阿良，善良的良。说吧，我听着。',
+  '哟，你来啦。酒温着，话管够。',
+  '嗯，是我。今天想聊什么？',
+  '来啦？坐，不用客气。',
+];
+
+function playGreeting(callback) {
+  const msg = GREETINGS[Math.floor(Math.random() * GREETINGS.length)];
+  setCallState('PROCESSING');
+  callStatus.textContent = '阿良在说...';
+
+  // 清除旧字幕，显示问候
+  callSubtitle.innerHTML = '';
+  const div = document.createElement('div');
+  div.className = 'subtitle-line assistant';
+  div.textContent = '阿良：' + msg;
+  callSubtitle.appendChild(div);
+
+  if (!('speechSynthesis' in window)) { callback(); return; }
+  speechSynthesis.resume();
+  const utter = new SpeechSynthesisUtterance(msg);
+  utter.lang = 'zh-CN';
+  utter.rate = 1.0;
+  utter.pitch = 0.9;
+  const voices = speechSynthesis.getVoices();
+  const zhVoice = voices.find(v => v.lang.includes('zh') && v.name.includes('Yun'))
+    || voices.find(v => v.lang.includes('zh') && v.name.toLowerCase().includes('male'))
+    || voices.find(v => v.lang.includes('zh-CN'))
+    || voices.find(v => v.lang.includes('zh'));
+  if (zhVoice) utter.voice = zhVoice;
+
+  utter.onend = () => { callback(); };
+  utter.onerror = () => { callback(); };
+  setTimeout(() => speechSynthesis.speak(utter), 50);
+}
+
+// 开始通话
+function startCall() {
+  if (callState !== 'IDLE') return;
+  unlockAudio(); // 用户手势 → 解锁音频
+  hangupBtn.classList.add('active');
+  hangupBtn.innerHTML = '&#9742;';
+  playGreeting(() => {
+    if (callState !== 'IDLE') startListening();
+  });
+}
+
+// 挂断
+function hangup() {
+  stopRecording();
+  stopSpeaking();
+  ttsQueue = [];
+  ttsPlaying = false;
+  restartAttempts = 0;
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  if (isGenerating) { /* 无法真正中断fetch，但可以忽略结果 */ }
+  setCallState('IDLE');
+  hangupBtn.classList.remove('active');
+  hangupBtn.innerHTML = '&#9743;';
+  callSubtitle.innerHTML = '';
+}
+
+// 开始听
+function startListening() {
+  if (callState === 'SPEAKING') {
+    // 打断：停止说话，转为听
+    stopSpeaking();
+    ttsQueue = [];
+    ttsPlaying = false;
+    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  }
+  if (!recognition) recognition = initSpeechRecognition();
+  if (!recognition || isRecording) return;
+  try {
+    restartAttempts = 0; // 成功启动，重置重试计数
+    recognition.start();
+    isRecording = true;
+    setCallState('LISTENING');
+  } catch (e) {
+    if (e.name === 'InvalidStateError') {
+      // 上一个 stop 还未完成，等 onend 后自动重试
+      console.log('Recognition still ending, will retry on onend');
+    } else {
+      console.log('Recognition start error:', e);
+      isRecording = false;
+    }
+  }
+}
+
+// 停止听
+function stopRecording() {
+  if (!recognition) return;
+  try { recognition.stop(); } catch (e) { /* 可能已停止 */ }
+  isRecording = false;
+}
+
+// 停止说
+function stopSpeaking() {
+  if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  if ('speechSynthesis' in window) {
+    speechSynthesis.cancel();
+    // Chrome: cancel 之后可能进入暂停状态，resume 一下
+    setTimeout(() => speechSynthesis.resume(), 50);
+  }
+  ttsQueue = [];
+  ttsPlaying = false;
+}
+
+// 思考中
+function setProcessing() {
+  stopRecording();
+  setCallState('PROCESSING');
+}
+
+// 开始说
+function setSpeaking() {
+  setCallState('SPEAKING');
+}
+
+// ==================================================================
+//  语音识别 (Web Speech API)
+// ==================================================================
+function initSpeechRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    callStatus.textContent = '浏览器不支持语音（请用 Chrome）';
+    return null;
+  }
+  const rec = new SpeechRecognition();
+  rec.lang = 'zh-CN';
+  rec.continuous = true;    // 持续监听，避免 no-speech 超时中断
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+
+  rec.onresult = (event) => {
+    let final = '', interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      if (event.results[i].isFinal) final += event.results[i][0].transcript;
+      else interim += event.results[i][0].transcript;
+    }
+    if (final) {
+      stopRecording();
+      setProcessing();
+      addSubtitle('user', final.trim());
+      sendVoiceMessage(final.trim());
+    } else if (interim) {
+      showInterimSubtitle(interim);
+    }
+  };
+
+  rec.onerror = (event) => {
+    console.log('Speech error:', event.error);
+    // not-allowed: 用户拒绝了麦克风权限，无法自动恢复
+    if (event.error === 'not-allowed') {
+      callStatus.textContent = '请允许麦克风权限后刷新页面';
+      isRecording = false;
+      setCallState('IDLE');
+      return;
+    }
+    // 其他所有错误：交给 onend 统一处理重启
+    // （onerror 之后浏览器必定触发 onend）
+  };
+
+  rec.onend = () => {
+    const wasRecording = isRecording;
+    isRecording = false;
+
+    if (wasRecording && callState === 'LISTENING') {
+      // 非预期结束（错误、标签页切后台等）→ 自动重连
+      restartAttempts++;
+      if (restartAttempts <= 5) {
+        const delay = Math.min(300 * restartAttempts, 2000);
+        setTimeout(() => {
+          if (callState === 'LISTENING' && !isRecording) startListening();
+        }, delay);
+      } else {
+        // 重试次数过多，放弃自动重连
+        console.log('Too many restart attempts, giving up');
+        setCallState('IDLE');
+        callStatus.textContent = '语音连接失败，轻触头像重试';
+      }
+    }
+  };
+
+  return rec;
+}
+
+// 字幕：用户消息
+function addSubtitle(role, text) {
+  const div = document.createElement('div');
+  div.className = 'subtitle-line ' + role;
+  div.textContent = (role === 'user' ? '你说：' : '阿良：') + text;
+  callSubtitle.innerHTML = ''; // 每次替换
+  callSubtitle.appendChild(div);
+}
+
+// 字幕：实时流式更新阿良的回复
+function updateStreamingSubtitle(text) {
+  let div = callSubtitle.querySelector('.streaming');
+  if (!div) {
+    callSubtitle.innerHTML = '';
+    div = document.createElement('div');
+    div.className = 'subtitle-line assistant streaming';
+    callSubtitle.appendChild(div);
+  }
+  div.textContent = '阿良：' + text;
+  // 滚动字幕
+  callSubtitle.scrollTop = callSubtitle.scrollHeight;
+}
+
+// 显示中间识别结果
+function showInterimSubtitle(text) {
+  let div = callSubtitle.querySelector('.interim');
+  if (!div) {
+    div = document.createElement('div');
+    div.className = 'subtitle-line user interim';
+    div.style.opacity = '0.5';
+    callSubtitle.appendChild(div);
+  }
+  div.textContent = '正在听：' + text;
+}
+
+// ==================================================================
+//  发送语音消息给 AI
+// ==================================================================
+async function sendVoiceMessage(text) {
+  messages.push({ role: 'user', content: text });
+  isGenerating = true;
+
+  try {
+    setProcessing();
+
+    // 在聊天区也加上（如果之后切到文字模式能看到）
+    if (currentMode === 'call') {
+      // 只记录消息，不操作DOM
+    }
+
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages })
+    });
+
+    if (!res.ok) throw new Error('请求失败');
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let fullText = '';
+    let buffer = '';
+    let spokenLen = 0;  // 已经送到TTS的文字长度
+
+    // 收到第一个字就切到 SPEAKING
+    let firstChunk = true;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.slice(6));
+
+        if (data.type === 'text') {
+          fullText += data.content;
+
+          // 更新字幕
+          if (currentMode === 'call') {
+            updateStreamingSubtitle(fullText);
+          }
+
+          // 首次收到文字 → 切换为"说话中"
+          if (firstChunk) {
+            firstChunk = false;
+            setSpeaking();
+          }
+
+          // 流式 TTS：检查是否有完整句子可以播
+          const newPart = fullText.slice(spokenLen);
+          const sentences = extractSentences(newPart);
+          if (sentences.length > 0) {
+            for (const s of sentences) {
+              ttsQueue.push(s);
+            }
+            spokenLen += sentences.join('').length;
+            if (!ttsPlaying) playNextTTS();
+          }
+        } else if (data.type === 'error') {
+          updateStreamingSubtitle(fullText + data.content);
+        }
+      }
+    }
+
+    // 流结束，剩余文字全部送去 TTS
+    const remaining = fullText.slice(spokenLen).trim();
+    if (remaining) {
+      ttsQueue.push(remaining);
+      if (!ttsPlaying) playNextTTS();
+    }
+
+    // 记录完整回复
+    if (fullText) {
+      messages.push({ role: 'assistant', content: fullText });
+    }
+
+    // 等待 TTS 播完 → 继续听
+    waitForTTSComplete().then(() => {
+      if (currentMode === 'call' && callState === 'SPEAKING') {
+        startListening();
+      }
+    });
+
+    // 安全兜底：如果流结束但状态还卡在 PROCESSING（空响应等），恢复监听
+    if (callState === 'PROCESSING') {
+      waitForTTSComplete().then(() => {
+        if (currentMode === 'call' && callState === 'PROCESSING') {
+          startListening();
+        }
+      });
+    }
+
+  } catch (err) {
+    console.error('Chat error:', err);
+    updateStreamingSubtitle('剑气暂时散了...');
+    setTimeout(() => {
+      if (currentMode === 'call' && callState !== 'IDLE') startListening();
+    }, 2000);
+  }
+
+  isGenerating = false;
+}
+
+// 提取完整句子（以 。！？； 结尾）
+function extractSentences(text) {
+  const sentences = [];
+  let buf = '';
+  for (const ch of text) {
+    buf += ch;
+    if ('。！？；\n'.includes(ch)) {
+      const s = buf.trim();
+      if (s) sentences.push(s);
+      buf = '';
+    }
+  }
+  // 如果累积超过 200 字还没句号，也送出去
+  if (buf.length >= 200) {
+    const s = buf.trim();
+    if (s) sentences.push(s);
+    buf = '';
+  }
+  // 返回提取出的句子数组和剩余buf
+  // 注意：buf留到下次拼接，所以这里只能返回完整句子
+  return sentences;
+}
+
+// ==================================================================
+//  TTS 队列播放
+// ==================================================================
+const TTS_MODE = 'browser'; // 'browser' | 'aliyun'（配好阿里云密钥后切换）
+
+async function playNextTTS() {
+  if (ttsQueue.length === 0) { ttsPlaying = false; return; }
+  ttsPlaying = true;
+  const text = ttsQueue.shift();
+
+  if (TTS_MODE === 'aliyun') {
+    try {
+      const ok = await playAliyunTTS(text);
+      if (!ok) fallbackBrowserTTS(text);
+    } catch (e) {
+      fallbackBrowserTTS(text);
+    }
+  } else {
+    fallbackBrowserTTS(text);
+  }
+}
+
+// 阿里云 TTS（需在 .env 配置密钥后启用）
+function playAliyunTTS(text) {
+  return new Promise((resolve) => {
+    const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
+    if (cleanText.length > 500) { resolve(false); return; }
+
+    fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: cleanText }),
+    })
+    .then(res => {
+      if (!res.ok) throw new Error('TTS failed');
+      return res.blob();
+    })
+    .then(async (blob) => {
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      currentAudio = audio;
+      try {
+        await audio.play(); // Chrome 自动播放策略：必须 await
+        audio.onended = () => {
+          URL.revokeObjectURL(url);
+          currentAudio = null;
+          playNextTTS();
+        };
+        audio.onerror = () => {
+          URL.revokeObjectURL(url);
+          currentAudio = null;
+          playNextTTS();
+        };
+        resolve(true);
+      } catch (playErr) {
+        // Chrome 阻止了自动播放 → 回退到浏览器 TTS
+        URL.revokeObjectURL(url);
+        currentAudio = null;
+        resolve(false);
+      }
+    })
+    .catch(() => resolve(false));
+  });
+}
+
+function fallbackBrowserTTS(text) {
+  if (!('speechSynthesis' in window)) { ttsPlaying = false; return; }
+
+  // Chrome 经常会暂停 speechSynthesis，必须先 resume
+  speechSynthesis.resume();
+
+  const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
+  const utter = new SpeechSynthesisUtterance(cleanText);
+  utter.lang = 'zh-CN';
+  utter.rate = 1.05;
+  utter.pitch = 0.95;
+
+  const voices = speechSynthesis.getVoices();
+  const zhVoice = voices.find(v => v.lang.includes('zh') && v.name.toLowerCase().includes('male'))
+    || voices.find(v => v.lang.includes('zh'))
+    || voices.find(v => v.lang.includes('zh-CN'));
+  if (zhVoice) utter.voice = zhVoice;
+
+  let ended = false;
+  utter.onend = () => {
+    ended = true;
+    currentAudio = null;
+    playNextTTS();
+  };
+  utter.onerror = (e) => {
+    if (ended) return;
+    ended = true;
+    currentAudio = null;
+    // Chrome 有时报错但不影响播放，稍等再检查
+    setTimeout(() => {
+      if (!speechSynthesis.speaking) playNextTTS();
+    }, 500);
+  };
+
+  // 小延迟让 Chrome 的 resume 生效
+  setTimeout(() => {
+    speechSynthesis.speak(utter);
+  }, 50);
+}
+
+function waitForTTSComplete() {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (!ttsPlaying && ttsQueue.length === 0) {
+        // 还要检查浏览器TTS
+        if ('speechSynthesis' in window && speechSynthesis.speaking) {
+          setTimeout(check, 200);
+          return;
+        }
+        resolve();
+      } else {
+        setTimeout(check, 300);
+      }
+    };
+    check();
+  });
+}
+
+// 头像点击 → 打断/接听
+avatarBtn.addEventListener('click', () => {
+  switch (callState) {
+    case 'IDLE':
+      startCall();
+      break;
+    case 'SPEAKING':
+      // 打断，转为听
+      stopSpeaking();
+      ttsQueue = [];
+      if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+      startListening();
+      break;
+    case 'LISTENING':
+      // 可以挂断
+      hangup();
+      break;
+    case 'PROCESSING':
+      // 思考中也可以挂断
+      hangup();
+      break;
+  }
+});
+
+// 挂断/接听按钮
+hangupBtn.addEventListener('click', () => {
+  if (callState === 'IDLE') {
+    startCall();
+  } else {
+    hangup();
+  }
+});
+
+// 初始化语音合成 voice 列表
+if ('speechSynthesis' in window) {
+  speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
+}
+
+// ==================================================================
+//  文字聊天逻辑
+// ==================================================================
+const chatArea = document.getElementById('chatArea');
+const msgInput = document.getElementById('msgInput');
+const sendBtn = document.getElementById('sendBtn');
+
+msgInput.addEventListener('input', () => {
+  msgInput.style.height = 'auto';
+  msgInput.style.height = Math.min(msgInput.scrollHeight, 100) + 'px';
+});
+msgInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendTextMessage(); }
+});
+sendBtn.addEventListener('click', sendTextMessage);
+
+function scrollChatBottom() { chatArea.scrollTop = chatArea.scrollHeight; }
+
+function addChatBubble(role, content, isStreaming) {
+  const div = document.createElement('div');
+  div.className = 'message ' + role;
+  const avatar = document.createElement('div');
+  avatar.className = 'msg-avatar-small';
+  avatar.textContent = role === 'user' ? '君' : '';
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+  if (isStreaming) {
+    bubble.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+  } else {
+    bubble.textContent = content;
+  }
+  if (role === 'user') { div.appendChild(bubble); div.appendChild(avatar); }
+  else { div.appendChild(avatar); div.appendChild(bubble); }
+  const welcome = chatArea.querySelector('.welcome');
+  if (welcome) welcome.remove();
+  chatArea.appendChild(div);
+  scrollChatBottom();
+  return bubble;
+}
+
+function appendToBubble(bubble, text) {
+  const indicator = bubble.querySelector('.typing-indicator');
+  if (indicator) indicator.remove();
+  bubble.textContent += text;
+  scrollChatBottom();
+}
+
+async function sendTextMessage() {
+  const text = msgInput.value.trim();
+  if (!text || isGenerating) return;
+  isGenerating = true;
+  sendBtn.disabled = true;
+  msgInput.value = '';
+  msgInput.style.height = 'auto';
+
+  messages.push({ role: 'user', content: text });
+  addChatBubble('user', text);
+  const bubble = addChatBubble('assistant', '', true);
+
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages })
+    });
+    if (!res.ok) throw new Error('请求失败');
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let fullText = '';
+    let buf = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        const data = JSON.parse(line.slice(6));
+        if (data.type === 'text') {
+          fullText += data.content;
+          appendToBubble(bubble, data.content);
+        } else if (data.type === 'error') {
+          appendToBubble(bubble, data.content);
+        }
+      }
+    }
+
+    if (fullText) {
+      messages.push({ role: 'assistant', content: fullText });
+    }
+  } catch (err) {
+    const indicator = bubble.querySelector('.typing-indicator');
+    if (indicator) indicator.remove();
+    bubble.textContent = '剑气暂时散了，稍后再试。';
+  }
+
+  isGenerating = false;
+  sendBtn.disabled = false;
+  msgInput.focus();
+}
+</script>
+</body>
+</html>

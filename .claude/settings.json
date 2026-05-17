@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls \"c:/Users/ZhuanZ/Documents/New project/../\" | head -20)",
+      "Read(//c/Users/ZhuanZ/Documents/**)",
+      "Read(//c/Users/ZhuanZ/.claude/projects/c--Users-ZhuanZ-Documents-New-project/memory/**)",
+      "Bash(node \"c:/Users/ZhuanZ/Documents/New project/server.js\")",
+      "WebFetch(domain:github.com)",
+      "Bash(git config *)",
+      "Bash(git remote *)",
+      "Bash(git add *)"
+    ]
+  }
+}
