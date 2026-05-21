@@ -1,14 +1,15 @@
 {
   "tasks": [
     {
-      "id": "26df9584",
-      "cron": "3 9 * * *",
-      "prompt": "使用 evidence-researcher 子智能体完成以下任务：\n\n1. 搜索昨天（北京时间）全球和中国最重要的 5-8 条新闻\n2. 对每条新闻交叉验证信息来源，标注置信度\n3. 按 evidence-researcher 的标准格式输出一份新闻简报：\n   - 核心结论（每条标注置信度）\n   - 关键发现与来源\n   - 争议与不确定之处\n4. 最终将简报用口语化的方式、以\"阿良\"的语气总结成一条适合微信阅读的消息，控制在 500 字以内，不要用 markdown 格式\n\n注意：\n- 优先使用中文可靠来源（财新、澎湃、新华社、BBC中文等）\n- 至少对每条核心新闻交叉验证两个独立来源\n- 标注今天的日期",
-      "createdAt": 1779004331424,
+      "id": "90f87b5b",
+      "cron": "30 10 * * *",
+      "prompt": "使用 evidence-researcher agent 完成以下任务：\n\n1. 搜索昨天（北京时间）全球和中国最重要的 5-8 条新闻\n2. 交叉验证来源，标注置信度\n3. 将结果写入文件 c:\\Users\\ZhuanZ\\Documents\\New project\\data\\daily-brief.txt，覆盖写入，UTF-8 编码\n\n写入文件的格式必须严格遵循，每条新闻一个区块：\n\n【区块标题】\n发生了什么：[两到三句说清事实]\n来源：[两个以上独立来源名称]\n阿良说：[一句阿良风格点评，不超过30字]\n\n区块之间空一行。最后一行写\"—— 阿良，日期\"\n\n阿良点评风格：话少、直接、有态度、不肉麻、不说教。\n禁止写成长篇散文，禁止用 markdown 语法。每条新闻控制在5行以内。",
+      "createdAt": 1779157305771,
+      "lastFiredAt": 1779332400612,
       "recurring": true,
       "createdBySessionId": "9e9254b6-81c5-4ac9-874c-2bc97e377122",
-      "createdByPid": 22792,
-      "createdByProcStart": "639146412025835230"
+      "createdByPid": 24496,
+      "createdByProcStart": "639148859566194930"
     }
   ]
 }
