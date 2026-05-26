@@ -8,50 +8,40 @@
   * { margin: 0; padding: 0; box-sizing: border-box; }
 
   body {
-    font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Serif SC', serif;
-    background: #1a1410;
-    color: #d4c5b2;
+    font-family: 'Noto Serif SC', 'PingFang SC', 'Microsoft YaHei', serif;
+    background: #f5f0e8;
+    color: #3a3530;
     height: 100vh; overflow: hidden;
   }
 
-  /* ===== 水墨背景 ===== */
-  .ink-layer {
+  /* ===== 宣纸背景 ===== */
+  .paper-layer {
     position: fixed; top: 0; left: 0; width: 100%; height: 100%;
     z-index: 0; pointer-events: none; overflow: hidden;
+    background: radial-gradient(ellipse at 30% 20%, rgba(190,180,165,0.2) 0%, transparent 60%),
+                radial-gradient(ellipse at 70% 80%, rgba(190,180,165,0.15) 0%, transparent 50%);
   }
-  .ink-dot {
+  .paper-grain {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(58,53,48,0.008) 2px,
+      rgba(58,53,48,0.008) 3px
+    );
+  }
+  .breath-dot {
     position: absolute; border-radius: 50%;
-    background: radial-gradient(circle, rgba(184,134,11,0.06) 0%, transparent 70%);
-    filter: blur(50px);
-    animation: inkSpread 25s infinite ease-in-out;
+    background: radial-gradient(circle, rgba(138,126,114,0.06) 0%, transparent 70%);
+    animation: breathFloat 20s ease-in-out infinite;
   }
-  .ink-dot:nth-child(1) { width: 400px; height: 400px; top: -5%; left: -8%; }
-  .ink-dot:nth-child(2) { width: 350px; height: 350px; top: 55%; right: -10%; animation-delay: 8s; }
-  .ink-dot:nth-child(3) { width: 300px; height: 300px; bottom: -8%; left: 20%; animation-delay: 16s; }
-  @keyframes inkSpread {
-    0%, 100% { transform: scale(1); opacity: 0.6; }
-    50% { transform: scale(1.4); opacity: 1; }
-  }
-  .far-mountain {
-    position: absolute; bottom: 0; width: 100%; height: 180px;
-    background: linear-gradient(to top, rgba(26,20,16,0.4) 0%, rgba(26,20,16,0.1) 40%, transparent 100%);
-  }
-  .dust {
-    position: absolute; width: 1.5px; height: 1.5px; border-radius: 50%;
-    background: rgba(201,168,124,0.25);
-    animation: dustFloat linear infinite;
-  }
-  .dust:nth-child(5) { top: 15%; left: 25%; animation-duration: 14s; }
-  .dust:nth-child(6) { top: 30%; left: 60%; animation-duration: 16s; animation-delay: 3s; }
-  .dust:nth-child(7) { top: 55%; left: 15%; animation-duration: 13s; animation-delay: 6s; }
-  .dust:nth-child(8) { top: 70%; left: 75%; animation-duration: 15s; animation-delay: 9s; }
-  .dust:nth-child(9) { top: 10%; left: 80%; animation-duration: 17s; animation-delay: 2s; }
-  .dust:nth-child(10) { top: 45%; left: 40%; animation-duration: 11s; animation-delay: 5s; }
-  @keyframes dustFloat {
-    0% { transform: translateY(0) translateX(0); opacity: 0; }
-    10% { opacity: 0.7; }
-    90% { opacity: 0.7; }
-    100% { transform: translateY(-80vh) translateX(30px); opacity: 0; }
+  .breath-dot:nth-child(3) { width: 300px; height: 300px; top: 10%; left: 5%; }
+  .breath-dot:nth-child(4) { width: 250px; height: 250px; top: 60%; right: 10%; animation-delay: 7s; }
+  .breath-dot:nth-child(5) { width: 200px; height: 200px; bottom: 5%; left: 30%; animation-delay: 14s; }
+  @keyframes breathFloat {
+    0%, 100% { transform: scale(1); opacity: 0.4; }
+    50% { transform: scale(1.2); opacity: 0.8; }
   }
 
   /* ===== 模式容器 ===== */
@@ -69,188 +59,184 @@
 
   /* 头像区域 */
   .call-avatar-wrap {
-    position: relative; width: 160px; height: 160px; margin-bottom: 28px;
+    position: relative; width: 140px; height: 140px; margin-bottom: 32px;
   }
   .call-avatar {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    width: 100px; height: 100px; border-radius: 50%;
+    width: 80px; height: 80px; border-radius: 50%;
     background: url('/avatar.jpg') center/cover;
-    border: 1.5px solid rgba(184,134,11,0.3);
+    border: 1px solid rgba(138,126,114,0.25);
     z-index: 3; overflow: hidden;
-    box-shadow: 0 0 30px rgba(184,134,11,0.15);
+    box-shadow: 0 0 20px rgba(138,126,114,0.08);
     cursor: pointer; user-select: none;
     transition: transform 0.3s;
   }
-  .call-avatar:active { transform: translate(-50%, -50%) scale(0.95); }
+  .call-avatar:active { transform: translate(-50%, -50%) scale(0.96); }
 
   /* 光环 */
   .ring {
     position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-    border-radius: 50%; border: 1px solid rgba(184,134,11,0.15);
-    transition: all 0.5s;
+    border-radius: 50%; border: 1px solid rgba(138,126,114,0.1);
+    transition: all 0.6s;
   }
-  .ring-1 { width: 120px; height: 120px; z-index: 2; }
-  .ring-2 { width: 140px; height: 140px; z-index: 1; }
-  .ring-3 { width: 162px; height: 162px; z-index: 0; }
+  .ring-1 { width: 96px; height: 96px; z-index: 2; }
+  .ring-2 { width: 112px; height: 112px; z-index: 1; }
+  .ring-3 { width: 130px; height: 130px; z-index: 0; }
 
-  /* 状态: IDLE — 微弱呼吸 */
-  .state-idle .ring-1 { animation: ringBreathe 3s ease-in-out infinite; }
-  .state-idle .ring-2 { animation: ringBreathe 3s ease-in-out infinite 0.5s; }
-  .state-idle .ring-3 { animation: ringBreathe 3s ease-in-out infinite 1s; }
+  /* 状态: IDLE */
+  .state-idle .ring-1 { animation: ringBreathe 4s ease-in-out infinite; }
+  .state-idle .ring-2 { animation: ringBreathe 4s ease-in-out infinite 0.7s; }
+  .state-idle .ring-3 { animation: ringBreathe 4s ease-in-out infinite 1.4s; }
   @keyframes ringBreathe {
-    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.3; }
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.2; }
+    50% { transform: translate(-50%, -50%) scale(1.04); opacity: 0.5; }
+  }
+
+  /* 状态: LISTENING */
+  .state-listening .ring-1 {
+    animation: ringListen 2.5s ease-in-out infinite;
+    border-color: rgba(160,140,110,0.3);
+    box-shadow: 0 0 12px rgba(160,140,110,0.06);
+  }
+  .state-listening .ring-2 {
+    animation: ringListen 2.5s ease-in-out infinite 0.5s;
+    border-color: rgba(160,140,110,0.2);
+  }
+  .state-listening .ring-3 {
+    animation: ringListen 2.5s ease-in-out infinite 1s;
+    border-color: rgba(160,140,110,0.12);
+  }
+  .state-listening .call-avatar {
+    border-color: rgba(160,140,110,0.35);
+  }
+  @keyframes ringListen {
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.4; }
     50% { transform: translate(-50%, -50%) scale(1.06); opacity: 0.7; }
   }
 
-  /* 状态: LISTENING — 暖金呼吸 + 微扩 */
-  .state-listening .ring-1 {
-    animation: ringListen 2s ease-in-out infinite;
-    border-color: rgba(201,168,124,0.4);
-    box-shadow: 0 0 20px rgba(201,168,124,0.1);
-  }
-  .state-listening .ring-2 {
-    animation: ringListen 2s ease-in-out infinite 0.4s;
-    border-color: rgba(201,168,124,0.3);
-  }
-  .state-listening .ring-3 {
-    animation: ringListen 2s ease-in-out infinite 0.8s;
-    border-color: rgba(201,168,124,0.2);
-  }
-  .state-listening .call-avatar {
-    box-shadow: 0 0 40px rgba(201,168,124,0.25);
-    border-color: rgba(201,168,124,0.5);
-  }
-  @keyframes ringListen {
-    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.5; }
-    50% { transform: translate(-50%, -50%) scale(1.08); opacity: 1; }
-  }
-
-  /* 状态: PROCESSING — 旋转脉冲 */
+  /* 状态: PROCESSING */
   .state-processing .ring-1 {
-    animation: ringSpin 1.5s linear infinite;
-    border-color: rgba(184,134,11,0.5);
+    animation: ringSpin 3s linear infinite;
+    border-color: rgba(138,126,114,0.3);
     border-style: dashed;
   }
   .state-processing .ring-2 {
-    animation: ringSpin 2s linear infinite reverse;
-    border-color: rgba(184,134,11,0.35);
+    animation: ringSpin 4s linear infinite reverse;
+    border-color: rgba(138,126,114,0.2);
   }
   .state-processing .ring-3 {
-    animation: ringPulse 1.5s ease-in-out infinite;
-    border-color: rgba(184,134,11,0.25);
+    animation: ringPulse 2s ease-in-out infinite;
+    border-color: rgba(138,126,114,0.12);
   }
   .state-processing .call-avatar {
-    box-shadow: 0 0 35px rgba(184,134,11,0.3);
-    border-color: rgba(184,134,11,0.5);
+    border-color: rgba(138,126,114,0.3);
   }
   @keyframes ringSpin {
     0% { transform: translate(-50%, -50%) rotate(0deg); }
     100% { transform: translate(-50%, -50%) rotate(360deg); }
   }
   @keyframes ringPulse {
-    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.4; }
-    50% { transform: translate(-50%, -50%) scale(1.1); opacity: 0.8; }
+    0%, 100% { transform: translate(-50%, -50%) scale(1); opacity: 0.3; }
+    50% { transform: translate(-50%, -50%) scale(1.06); opacity: 0.6; }
   }
 
-  /* 状态: SPEAKING — 声波扩散 */
+  /* 状态: SPEAKING */
   .state-speaking .ring-1 {
-    animation: ringSpeak 1s ease-out infinite;
-    border-color: rgba(184,134,11,0.6);
-    box-shadow: 0 0 25px rgba(184,134,11,0.15);
+    animation: ringSpeak 1.5s ease-out infinite;
+    border-color: rgba(160,140,110,0.35);
   }
   .state-speaking .ring-2 {
-    animation: ringSpeak 1s ease-out infinite 0.3s;
-    border-color: rgba(184,134,11,0.4);
+    animation: ringSpeak 1.5s ease-out infinite 0.4s;
+    border-color: rgba(160,140,110,0.25);
   }
   .state-speaking .ring-3 {
-    animation: ringSpeak 1s ease-out infinite 0.6s;
-    border-color: rgba(184,134,11,0.25);
+    animation: ringSpeak 1.5s ease-out infinite 0.8s;
+    border-color: rgba(160,140,110,0.15);
   }
   .state-speaking .call-avatar {
-    box-shadow: 0 0 50px rgba(184,134,11,0.35);
-    border-color: rgba(184,134,11,0.6);
-    animation: avatarGlow 0.8s ease-in-out infinite;
+    border-color: rgba(160,140,110,0.4);
+    animation: avatarBreathe 1s ease-in-out infinite;
   }
   @keyframes ringSpeak {
-    0% { transform: translate(-50%, -50%) scale(1); opacity: 0.9; }
-    100% { transform: translate(-50%, -50%) scale(1.25); opacity: 0; }
+    0% { transform: translate(-50%, -50%) scale(1); opacity: 0.6; }
+    100% { transform: translate(-50%, -50%) scale(1.15); opacity: 0; }
   }
-  @keyframes avatarGlow {
-    0%, 100% { box-shadow: 0 0 35px rgba(184,134,11,0.25); }
-    50% { box-shadow: 0 0 60px rgba(184,134,11,0.5); }
+  @keyframes avatarBreathe {
+    0%, 100% { box-shadow: 0 0 16px rgba(138,126,114,0.1); }
+    50% { box-shadow: 0 0 28px rgba(138,126,114,0.2); }
   }
 
   /* 名字 */
   .call-name {
     font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
-    font-size: 24px; color: #c9a87c; letter-spacing: 6px;
-    margin-bottom: 6px;
+    font-size: 22px; color: #6a6460; letter-spacing: 12px;
+    margin-bottom: 8px; font-weight: 400;
   }
 
   /* 状态文字 */
   .call-status {
-    font-size: 14px; color: rgba(201,168,124,0.5);
-    margin-bottom: 32px; letter-spacing: 3px;
-    transition: color 0.4s;
+    font-size: 13px; color: rgba(138,126,114,0.5);
+    margin-bottom: 36px; letter-spacing: 4px;
+    transition: color 0.5s;
   }
-  .state-listening .call-status { color: rgba(201,168,124,0.8); }
-  .state-processing .call-status { color: rgba(184,134,11,0.7); }
-  .state-speaking .call-status { color: rgba(184,134,11,0.85); }
+  .state-listening .call-status { color: rgba(160,140,110,0.6); }
+  .state-processing .call-status { color: rgba(138,126,114,0.55); }
+  .state-speaking .call-status { color: rgba(138,126,114,0.6); }
 
   /* 字幕区 */
   .call-subtitle {
-    width: 100%; max-width: 400px; min-height: 60px;
-    text-align: center; margin-bottom: 36px;
+    width: 100%; max-width: 400px; min-height: 80px;
+    text-align: center; margin-bottom: 40px;
   }
   .subtitle-line {
-    font-size: 14px; line-height: 1.8; padding: 4px 0;
-    animation: fadeIn 0.3s ease;
+    font-size: 14px; line-height: 2; padding: 3px 0;
+    animation: subtitleIn 0.5s ease;
   }
-  .subtitle-line.user { color: rgba(201,168,124,0.4); font-size: 13px; }
-  .subtitle-line.assistant { color: rgba(212,197,178,0.7); }
-  .subtitle-line.streaming { color: rgba(184,134,11,0.6); }
+  .subtitle-line.user { color: rgba(138,126,114,0.4); font-size: 13px; }
+  .subtitle-line.assistant { color: rgba(58,53,48,0.55); }
+  .subtitle-line.streaming { color: rgba(106,100,96,0.6); }
 
-  @keyframes fadeIn {
-    from { opacity: 0; transform: translateY(6px); }
+  @keyframes subtitleIn {
+    from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
   }
 
   /* 按钮区 */
   .call-controls {
-    display: flex; gap: 20px;
+    display: flex; gap: 16px;
   }
   .call-btn {
-    width: 56px; height: 56px; border-radius: 50%; border: none;
-    cursor: pointer; 
-    font-size: 13px; letter-spacing: 1px;
-    transition: all 0.3s; color: rgba(201,168,124,0.6);
-    background: rgba(36,30,24,0.7);
-    border: 1px solid rgba(201,168,124,0.12);
+    width: 50px; height: 50px; border-radius: 50%; border: none;
+    cursor: pointer;
+    font-size: 12px; letter-spacing: 1px;
+    transition: all 0.3s; color: rgba(138,126,114,0.5);
+    background: rgba(245,240,232,0.8);
+    border: 1px solid rgba(138,126,114,0.12);
   }
   .call-btn:hover {
-    background: rgba(184,134,11,0.1);
-    border-color: rgba(184,134,11,0.3);
-    color: #c9a87c;
+    background: rgba(234,229,219,0.9);
+    border-color: rgba(138,126,114,0.25);
+    color: #6a6460;
   }
   .hangup-btn {
-    background: rgba(180,60,40,0.15);
-    border-color: rgba(180,60,40,0.25);
-    color: rgba(200,120,100,0.6);
+    background: rgba(180,60,40,0.06);
+    border-color: rgba(180,60,40,0.12);
+    color: rgba(180,60,40,0.5);
   }
   .hangup-btn:hover {
-    background: rgba(180,60,40,0.25);
-    border-color: rgba(180,60,40,0.4);
-    color: rgba(220,140,120,0.8);
+    background: rgba(180,60,40,0.1);
+    border-color: rgba(180,60,40,0.2);
+    color: rgba(180,60,40,0.7);
   }
   .hangup-btn.active {
-    background: rgba(40,130,80,0.15);
-    border-color: rgba(40,180,100,0.3);
-    color: rgba(100,200,140,0.7);
+    background: rgba(60,130,80,0.06);
+    border-color: rgba(60,130,80,0.15);
+    color: rgba(60,130,80,0.6);
   }
   .hangup-btn.active:hover {
-    background: rgba(40,130,80,0.25);
-    border-color: rgba(40,180,100,0.5);
-    color: rgba(120,220,160,0.9);
+    background: rgba(60,130,80,0.1);
+    border-color: rgba(60,130,80,0.25);
+    color: rgba(60,130,80,0.7);
   }
 
   /* ================================================================ */
@@ -258,153 +244,156 @@
   /* ================================================================ */
   .chat-container {
     display: flex; flex-direction: column; height: 100%;
-    max-width: 800px; margin: 0 auto;
+    max-width: 760px; margin: 0 auto;
   }
   .chat-header {
-    display: flex; align-items: center; gap: 14px;
+    display: flex; align-items: center; gap: 12px;
     padding: 18px 24px;
-    background: linear-gradient(180deg, rgba(26,20,16,0.95) 60%, rgba(26,20,16,0));
+    background: linear-gradient(180deg, rgba(245,240,232,0.98) 60%, rgba(245,240,232,0));
+    border-bottom: none;
   }
   .chat-header .deco {
     font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
-    font-size: 28px; color: rgba(184,134,11,0.5); flex-shrink: 0;
+    font-size: 24px; color: rgba(138,126,114,0.25); flex-shrink: 0;
   }
   .chat-avatar-small {
-    width: 40px; height: 40px; border-radius: 50%;
+    width: 36px; height: 36px; border-radius: 50%;
     background: url('/avatar.jpg') center/cover;
-    border: 1px solid rgba(184,134,11,0.3);
+    border: 1px solid rgba(138,126,114,0.15);
     overflow: hidden;
-    font-size: 18px; flex-shrink: 0;
-    box-shadow: 0 0 12px rgba(184,134,11,0.12);
+    font-size: 16px; flex-shrink: 0;
+    box-shadow: 0 0 8px rgba(138,126,114,0.06);
   }
   .chat-header-info h1 {
     font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
-    font-size: 20px; font-weight: 400; color: #c9a87c; letter-spacing: 4px;
+    font-size: 18px; font-weight: 400; color: #6a6460; letter-spacing: 6px;
   }
   .chat-header-info .sig {
-    font-size: 10px; color: rgba(184,134,11,0.35); letter-spacing: 2px;
+    font-size: 10px; color: rgba(138,126,114,0.35); letter-spacing: 2px;
   }
   .chat-call-btn {
-    margin-left: auto; font-size: 12px; letter-spacing: 1px;
-    color: rgba(201,168,124,0.5); cursor: pointer; user-select: none;
-    padding: 6px 14px; border-radius: 14px;
-    border: 1px solid rgba(201,168,124,0.15);
-    background: rgba(36,30,24,0.5);
+    margin-left: auto; font-size: 11px; letter-spacing: 1px;
+    color: rgba(138,126,114,0.4); cursor: pointer; user-select: none;
+    padding: 5px 12px; border-radius: 12px;
+    border: 1px solid rgba(138,126,114,0.1);
+    background: rgba(234,229,219,0.6);
     transition: all 0.3s;
   }
   .chat-call-btn:hover {
-    color: #c9a87c; border-color: rgba(184,134,11,0.35);
-    background: rgba(184,134,11,0.08);
+    color: #6a6460; border-color: rgba(138,126,114,0.25);
+    background: rgba(234,229,219,0.9);
   }
 
   .chat-area {
     flex: 1; overflow-y: auto; padding: 20px 24px; scroll-behavior: smooth;
   }
-  .chat-area::-webkit-scrollbar { width: 3px; }
+  .chat-area::-webkit-scrollbar { width: 2px; }
   .chat-area::-webkit-scrollbar-track { background: transparent; }
-  .chat-area::-webkit-scrollbar-thumb { background: rgba(184,134,11,0.12); border-radius: 2px; }
+  .chat-area::-webkit-scrollbar-thumb { background: rgba(138,126,114,0.12); border-radius: 2px; }
 
   /* 欢迎页 */
   .welcome {
-    text-align: center; padding: 50px 20px;
+    text-align: center; padding: 60px 20px;
   }
   .welcome .sword-deco {
-    font-size: 44px; color: rgba(184,134,11,0.2); margin-bottom: 18px;
-    letter-spacing: 8px;
+    font-size: 32px; color: rgba(138,126,114,0.15); margin-bottom: 24px;
+    letter-spacing: 6px;
   }
   .welcome blockquote {
     font-family: 'STKaiti', 'KaiTi', 'Noto Serif SC', serif;
-    font-size: 16px; color: rgba(201,168,124,0.4); margin-bottom: 10px;
-    letter-spacing: 2px; line-height: 2;
+    font-size: 15px; color: rgba(58,53,48,0.35); margin-bottom: 12px;
+    letter-spacing: 3px; line-height: 2.2;
   }
   .welcome .divider {
-    width: 50px; height: 1px;
-    background: linear-gradient(90deg, transparent, rgba(184,134,11,0.2), transparent);
-    margin: 16px auto;
+    width: 40px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(138,126,114,0.15), transparent);
+    margin: 20px auto;
   }
-  .welcome .hint { font-size: 13px; color: rgba(201,168,124,0.25); line-height: 2; }
+  .welcome .hint { font-size: 13px; color: rgba(138,126,114,0.3); line-height: 2; }
 
   /* 消息气泡 */
-  .message { display: flex; margin-bottom: 20px; animation: msgIn 0.3s ease; }
+  .message { display: flex; margin-bottom: 24px; animation: msgIn 0.4s ease; }
   @keyframes msgIn {
-    from { opacity: 0; transform: translateY(8px); }
+    from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: translateY(0); }
   }
   .message.user { justify-content: flex-end; }
   .msg-avatar-small {
-    width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
-    
-    font-size: 13px; margin-top: 5px;
+    width: 28px; height: 28px; border-radius: 50%; flex-shrink: 0;
+    font-size: 12px; margin-top: 4px;
   }
   .message.assistant .msg-avatar-small {
     background: url('/avatar.jpg') center/cover;
-    border: 1px solid rgba(184,134,11,0.2); margin-right: 10px;
+    border: 1px solid rgba(138,126,114,0.12); margin-right: 10px;
   }
   .message.user .msg-avatar-small {
-    background: linear-gradient(135deg, #2d1f1a, #4a3028);
-    border: 1px solid rgba(201,168,124,0.15); margin-left: 10px; order: 1;
+    background: rgba(234,229,219,0.8);
+    border: 1px solid rgba(138,126,114,0.1); margin-left: 10px; order: 1;
+    color: rgba(138,126,114,0.4);
   }
   .bubble {
-    max-width: 70%; padding: 11px 15px; border-radius: 4px;
-    font-size: 14px; line-height: 1.7; word-break: break-word;
+    max-width: 70%; padding: 10px 14px;
+    font-size: 14px; line-height: 1.8; word-break: break-word;
   }
   .message.assistant .bubble {
-    background: rgba(36,30,24,0.7); border-left: 2px solid rgba(184,134,11,0.3);
-    border-radius: 2px 4px 4px 2px; color: #d4c5b2;
+    background: rgba(245,240,232,0.6);
+    border-left: 2px solid rgba(138,126,114,0.12);
+    border-radius: 0 4px 4px 0; color: #3a3530;
   }
   .message.user .bubble {
-    background: rgba(184,134,11,0.07); border-right: 2px solid rgba(184,134,11,0.15);
-    border-radius: 4px 2px 2px 4px; color: #d4c5b2;
+    background: rgba(234,229,219,0.7);
+    border-right: 2px solid rgba(138,126,114,0.1);
+    border-radius: 4px 0 0 4px; color: #3a3530;
   }
 
-  .typing-indicator { display: inline-flex; gap: 4px; padding: 3px 0; }
+  .typing-indicator { display: inline-flex; gap: 5px; padding: 3px 0; }
   .typing-indicator span {
-    width: 5px; height: 5px; border-radius: 50%;
-    background: rgba(184,134,11,0.4); animation: bounce 1.2s infinite;
+    width: 4px; height: 4px; border-radius: 50%;
+    background: rgba(138,126,114,0.3); animation: bounce 1.4s infinite;
   }
   .typing-indicator span:nth-child(2) { animation-delay: 0.2s; }
   .typing-indicator span:nth-child(3) { animation-delay: 0.4s; }
   @keyframes bounce {
     0%, 60%, 100% { transform: translateY(0); }
-    30% { transform: translateY(-5px); }
+    30% { transform: translateY(-4px); }
   }
 
   .chat-input-area {
     padding: 14px 24px 22px;
-    background: linear-gradient(0deg, rgba(26,20,16,0.95) 60%, rgba(26,20,16,0));
+    background: linear-gradient(0deg, rgba(245,240,232,0.98) 60%, rgba(245,240,232,0));
   }
   .chat-input-wrap { display: flex; gap: 10px; align-items: flex-end; }
   .chat-input-wrap textarea {
-    flex: 1; background: rgba(36,30,24,0.6);
-    border: 1px solid rgba(184,134,11,0.1); border-radius: 4px;
-    padding: 10px 14px; color: #d4c5b2; font-size: 14px;
+    flex: 1; background: rgba(234,229,219,0.5);
+    border: 1px solid rgba(138,126,114,0.1); border-radius: 4px;
+    padding: 10px 14px; color: #3a3530; font-size: 14px;
     font-family: inherit; resize: none; outline: none;
     max-height: 100px; min-height: 42px; line-height: 1.6;
     transition: border-color 0.3s;
   }
-  .chat-input-wrap textarea:focus { border-color: rgba(184,134,11,0.3); }
-  .chat-input-wrap textarea::placeholder { color: rgba(201,168,124,0.18); }
+  .chat-input-wrap textarea:focus { border-color: rgba(138,126,114,0.25); }
+  .chat-input-wrap textarea::placeholder { color: rgba(138,126,114,0.3); }
   .chat-send-btn {
     width: 42px; height: 42px; border-radius: 50%; border: none; cursor: pointer;
     background: url('/avatar.jpg') center/cover;
-    color: #c9a87c; font-size: 16px;
-    border: 1px solid rgba(184,134,11,0.25);
-    box-shadow: 0 0 10px rgba(184,134,11,0.08);
+    color: #6a6460; font-size: 16px;
+    border: 1px solid rgba(138,126,114,0.15);
+    box-shadow: 0 0 6px rgba(138,126,114,0.04);
     transition: all 0.3s; flex-shrink: 0;
   }
   .chat-send-btn:hover {
-    transform: scale(1.05); box-shadow: 0 0 18px rgba(184,134,11,0.2);
+    transform: scale(1.03); box-shadow: 0 0 12px rgba(138,126,114,0.1);
   }
   .chat-send-btn:disabled { opacity: 0.3; cursor: not-allowed; transform: none; }
 
   /* ===== 响应式 ===== */
   @media (max-width: 600px) {
-    .call-avatar-wrap { width: 130px; height: 130px; margin-bottom: 20px; }
-    .call-avatar { width: 80px; height: 80px; font-size: 32px; }
-    .ring-1 { width: 96px; height: 96px; }
-    .ring-2 { width: 112px; height: 112px; }
-    .ring-3 { width: 130px; height: 130px; }
-    .call-name { font-size: 20px; }
+    .call-avatar-wrap { width: 120px; height: 120px; margin-bottom: 24px; }
+    .call-avatar { width: 70px; height: 70px; }
+    .ring-1 { width: 84px; height: 84px; }
+    .ring-2 { width: 98px; height: 98px; }
+    .ring-3 { width: 114px; height: 114px; }
+    .call-name { font-size: 18px; }
     .call-subtitle { max-width: 90%; }
     .bubble { max-width: 85%; }
     .chat-header { padding: 14px 16px; }
@@ -415,14 +404,12 @@
 </head>
 <body>
 
-<!-- 水墨背景 -->
-<div class="ink-layer">
-  <div class="ink-dot"></div>
-  <div class="ink-dot"></div>
-  <div class="ink-dot"></div>
-  <div class="far-mountain"></div>
-  <div class="dust"></div><div class="dust"></div><div class="dust"></div>
-  <div class="dust"></div><div class="dust"></div><div class="dust"></div>
+<!-- 宣纸背景 -->
+<div class="paper-layer">
+  <div class="paper-grain"></div>
+  <div class="breath-dot"></div>
+  <div class="breath-dot"></div>
+  <div class="breath-dot"></div>
 </div>
 
 <!-- ================================================================ -->
