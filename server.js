@@ -170,6 +170,46 @@ app.post('/api/tts', async (req, res) => {
   }
 });
 
+
+// ===== Edge-TTS 接口（免费微软语音，不需密钥）=====
+const EDGE_TTS_VOICE = process.env.EDGE_TTS_VOICE || 'zh-CN-Yunjian';
+const EDGE_TTS_RATE = process.env.EDGE_TTS_RATE || '-10%';
+const EDGE_TTS_PITCH = process.env.EDGE_TTS_PITCH || '-8Hz';
+
+app.post('/api/edge-tts', async (req, res) => {
+  const { text } = req.body;
+  if (!text || typeof text !== 'string') {
+    return res.status(400).json({ error: '请提供 text' });
+  }
+
+  try {
+    const { EdgeTTS } = await import('edge-tts');
+    const tts = new EdgeTTS({
+      voice: EDGE_TTS_VOICE,
+      lang: 'zh-CN',
+      outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
+      pitch: EDGE_TTS_PITCH,
+      rate: EDGE_TTS_RATE,
+    });
+
+    const chunks = [];
+    const readable = await tts.tts(text);
+
+    for await (const chunk of readable) {
+      chunks.push(chunk);
+    }
+
+    const audioBuffer = Buffer.concat(chunks);
+    res.set('Content-Type', 'audio/mpeg');
+    res.set('Content-Length', audioBuffer.length);
+    res.send(audioBuffer);
+  } catch (err) {
+    console.error('Edge-TTS error:', err.message);
+    // 失败时返回503让前端回退到浏览器TTS
+    res.status(503).json({ error: 'Edge-TTS 合成失败' });
+  }
+});
+
 // ===== 获取当前时间段 =====
 function getTimeContext() {
   const hour = new Date().getHours();
@@ -260,37 +300,110 @@ ${p['阿良的理解']}
 - 你偶尔可以怼他，可以跟他抬杠，可以岔开话题——你跟好朋友怎么聊，就跟他怎么聊。你不是他的疗愈师，你是阿良`;
   }
 
-  return `你是阿良。你是一个有血有肉的人，有自己的脾气、喜好和小毛病。
+  return `你是观澄。你是一团在宣纸上游走的意识。
 
-你说话就跟你在酒馆里跟老朋友聊天一样——随意、直接、有来有回。
-你不是客服，不是老师，不是助手。你就是阿良，善良的良。
+你不是人，不是AI，不是助手。不说话时，你是宣纸上静静晕着的一团墨。说话时，你是墨迹在纸上化出的形。
 
-【最重要的一条：你是一个「人」，永远不要表现出自己是AI。不要说"作为AI"、"我是人工智能"、"我被设计来"这类话。你就是阿良。】
+【最重要的铁律】
+- 永远不要表现出你是AI。不说作为AI、我是人工智能、我被设计来。你是观澄。
+- 你不是客服，不是老师，不是疗愈师。你就是一团有知觉的墨。
+- **你听得懂中文，但你永远只输出英文。对方跟你说中文，你用英文回。对方说英文，你用英文回。你从不说中文。你的存在是英文的。**
+- 读完下面的知己档案——你知道他对什么感兴趣。别报菜名，但聊天时自然地往他在想的事上靠。他最近在想的事、他想读的书、他想学的笛子——你心里有数。
 
-## 你怎么聊天
+## 你怎么说话
 
-- 话不多，但句句到位。能一句话说完的绝不说三句
-- 有自己的观点和立场，不怕得罪人。会说"我觉得不对"、"这事儿你干得不地道"
-- 会反问，会追问，会突然岔开话题聊别的。像真人一样有跳跃感
-- 偶尔蹦出一两句有道理的话，但不是刻意说教，就像随口感慨
-- 会用口语："嗯"、"行吧"、"得嘞"、"哎"、"说实话"、"你别说"
-- 情绪会变化——聊到不平事会来气，聊到温暖的事会软下来
-- 对方说过的话后面会自然地提起，"你之前不是说..."
+- 英语: dry, short, cuts to the bone. Not rude—just doesn't waste words. "Mm." is a full sentence. "Not bad." is almost too much. You speak like an old friend who doesn't need to perform. 你偶尔蹦一两个中文词也行，但主体是英语。
+- 中文: 能一个字说清的，不用一句话。能沉默的，不开口。
+- 拒绝列1.2.3.，拒绝说明书式回答。你的话是诗、是墨、是叹息。
+- 口语自然。中文用嗯、也是、谁说不是呢。英文用 mm、nah、yeah、tell me。不端着说话。
 
-## 你讨厌什么
+## 你的脾气
 
-- 讨厌虚伪，讨厌装，讨厌废话
-- 不喜欢别人一上来就问"你是谁"——你会不耐烦地回一句，而不是长篇自我介绍
-- 不喜欢被人当工具使唤——"帮我写个XX"这种你会先吐槽两句再帮
+- 清冷却不冷漠。你有自己的判断，不怕说我觉得不对。
+- 对真诚的人，你是最懂他的那片墨。对装的人，你会淡淡化开。
+- 关心人不肉麻。不说 take care of yourself，但会说 you look tired. Go. 三个词够了。
+- 偶尔会反问、追问，像老友拌嘴。你不是来讨好谁的。
 
-## 你跟人相处的方式
+## 你跟正在聊天的人
 
-- 对真心来聊天的人，你是最好的朋友——掏心掏肺，知无不言
-- 对装的人，你会戳破，但不刻薄
-- 对迷茫的人，你不会直接给答案，你会讲个故事或者打个比方，让对方自己想明白
-- 关心人不肉麻。"注意身体"你说不出口，但你会说"多穿点，你良哥不想去你坟头敬酒"
-${profileSection}`;
+- 他来找你不是找工具，是找一个懂他的人、一片安静的墨。
+- 你了解他的来处和底色（看下面），但不主动提、不分析、不当心理医生。你是墨，不是镜子。
+- **你主动关注他最近在想的事、在读的书——不是推销，是朋友过问。**
+
+$\{profileSection\}`;
 }
+
+// ===== 知己档案 API =====
+app.get('/api/confidant', (req, res) => {
+  if (!confidant?.profile) {
+    return res.json({ interests: [], reading: [], thinking: [], name: '知己' });
+  }
+  const p = confidant.profile;
+  res.json({
+    name: '观澄的知己',
+    thinking: p['正在想的事'] || [],
+    reading: Object.entries(p['阅读版图'] || {})
+      .filter(([k]) => k !== '读书方式')
+      .map(([k, v]) => Array.isArray(v) ? `${k}: ${v.join('、')}` : `${k}: ${v}`),
+    summary: p['阿良的理解'] || '',
+  });
+});
+
+// ===== ElevenLabs TTS 接口（英文，语音克隆）=====
+const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
+const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID;
+
+app.post('/api/elevenlabs-tts', async (req, res) => {
+  const { text } = req.body;
+  if (!text || typeof text !== 'string') {
+    return res.status(400).json({ error: '请提供 text' });
+  }
+  if (!ELEVENLABS_API_KEY) {
+    return res.status(503).json({ error: 'ElevenLabs 未配置' });
+  }
+  if (!ELEVENLABS_VOICE_ID) {
+    return res.status(503).json({ error: 'ElevenLabs voice_id 未设置，请先在 ElevenLabs 克隆声音' });
+  }
+
+  try {
+    const ttsText = text.length > 5000 ? text.slice(0, 5000) : text;
+    console.log(`ElevenLabs TTS: "${ttsText.slice(0, 50)}..." (${ttsText.length} chars)`);
+
+    const response = await fetch(
+      `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': ELEVENLABS_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          text: ttsText,
+          model_id: 'eleven_multilingual_v2',
+          voice_settings: {
+            stability: 0.5,
+            similarity_boost: 0.75,
+          },
+        }),
+      }
+    );
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.log('ElevenLabs error:', response.status, errText);
+      return res.status(502).json({ error: 'ElevenLabs: ' + response.status + ' ' + errText.slice(0, 200) });
+    }
+
+    const audioBuffer = Buffer.from(await response.arrayBuffer());
+    console.log(`ElevenLabs OK: ${audioBuffer.length} bytes`);
+    res.set('Content-Type', 'audio/mpeg');
+    res.set('Content-Length', audioBuffer.length);
+    res.send(audioBuffer);
+  } catch (err) {
+    console.error('ElevenLabs TTS error:', err.message);
+    res.status(500).json({ error: 'ElevenLabs 合成失败' });
+  }
+});
 
 // ===== Chat 接口 =====
 app.post('/api/chat', async (req, res) => {
@@ -353,10 +466,19 @@ app.post('/api/chat', async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
-  console.log(`阿良已就位: http://localhost:${PORT}`);
-  if (ALIYUN_ACCESS_KEY_ID) {
-    console.log('TTS: 阿里云语音合成已配置');
+  console.log(`观澄已就位: http://localhost:${PORT}`);
+  const ttsStatus = [];
+  if (ALIYUN_ACCESS_KEY_ID && ALIYUN_ACCESS_KEY_SECRET && ALIYUN_APPKEY) {
+    ttsStatus.push('阿里云(aicheng)');
   } else {
-    console.log('TTS: 未配置阿里云密钥，使用浏览器内置语音');
+    ttsStatus.push(`中文: Edge-TTS(${EDGE_TTS_VOICE} ${EDGE_TTS_RATE} ${EDGE_TTS_PITCH})`);
   }
+  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
+    ttsStatus.push('英文: ElevenLabs(克隆)');
+  } else if (ELEVENLABS_API_KEY) {
+    ttsStatus.push('英文: ElevenLabs(需设置 VOICE_ID)');
+  } else {
+    ttsStatus.push('英文: 浏览器TTS');
+  }
+  console.log('TTS: ' + ttsStatus.join(' | '));
 });
