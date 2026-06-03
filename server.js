@@ -6,6 +6,7 @@ const https = require('https');
 const WebSocket = require('ws');
 const path = require('path');
 const fs = require('fs');
+const { computeAliyunTokenExpireAt } = require('./lib/aliyun-token');
 
 const app = express();
 app.use(express.json());
@@ -74,7 +75,10 @@ async function getAliyunToken() {
         try {
           const data = JSON.parse(body);
           if (data.Token && data.Token.Id) {
-            tokenCache = { value: data.Token.Id, expireAt: Date.now() + (data.Token.ExpireTime - Date.now()) * 0.9 * 1000 };
+            tokenCache = {
+              value: data.Token.Id,
+              expireAt: computeAliyunTokenExpireAt(data.Token.ExpireTime),
+            };
             resolve(tokenCache.value);
           } else {
             reject(new Error(`Token error: ${body}`));
@@ -133,7 +137,7 @@ app.post('/api/tts', async (req, res) => {
             pitch_rate: -2,
             text: ttsText,
           },
-          context: { sdk: { name: 'aliang-agent', version: '0.1.0' } },
+          context: { sdk: { name: 'guancheng-agent', version: '0.1.0' } },
         }), false);
       });
 
@@ -176,20 +180,27 @@ const EDGE_TTS_VOICE = process.env.EDGE_TTS_VOICE || 'zh-CN-Yunjian';
 const EDGE_TTS_RATE = process.env.EDGE_TTS_RATE || '-10%';
 const EDGE_TTS_PITCH = process.env.EDGE_TTS_PITCH || '-8Hz';
 
+const EDGE_TTS_VOICE_EN = process.env.EDGE_TTS_VOICE_EN || 'en-GB-RyanNeural';
+const EDGE_TTS_RATE_EN = process.env.EDGE_TTS_RATE_EN || '-5%';
+const EDGE_TTS_PITCH_EN = process.env.EDGE_TTS_PITCH_EN || '-10Hz';
+
 app.post('/api/edge-tts', async (req, res) => {
-  const { text } = req.body;
+  const { text, voice } = req.body;
   if (!text || typeof text !== 'string') {
     return res.status(400).json({ error: '请提供 text' });
   }
 
+  const useVoice = voice || EDGE_TTS_VOICE;
+  const isEnglish = useVoice.startsWith('en-');
+
   try {
     const { EdgeTTS } = await import('edge-tts');
     const tts = new EdgeTTS({
-      voice: EDGE_TTS_VOICE,
-      lang: 'zh-CN',
+      voice: useVoice,
+      lang: isEnglish ? 'en-GB' : 'zh-CN',
       outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
-      pitch: EDGE_TTS_PITCH,
-      rate: EDGE_TTS_RATE,
+      pitch: isEnglish ? EDGE_TTS_PITCH_EN : EDGE_TTS_PITCH,
+      rate: isEnglish ? EDGE_TTS_RATE_EN : EDGE_TTS_RATE,
     });
 
     const chunks = [];
@@ -223,138 +234,240 @@ function getTimeContext() {
   return '凌晨，星月渐隐';
 }
 
-// ===== 知己档案 → 提示词 =====
-function buildSystemPrompt() {
-  const p = confidant?.profile;
-  let profileSection = '';
+// ===== 三层记忆 → 系统提示词 =====
+// L1 画像：永远加载（~500字精神内核）
+// L2 经历：仅深度问题触发（家庭、童年、觉醒等详细档案）
+// L3 精华：永远加载（闲聊中提取的近期状态，上限500字）
 
-  if (p) {
-    const b = p.来处;
-    const a = p.觉醒;
-    const d = p.底色;
-    const reading = p.阅读版图;
+// decideContext: 分析用户输入，返回对话类型（用于 UI 情绪状态）
+function decideContext(input) {
+  if (!input || typeof input !== 'string') return { type: 'normal' };
 
-    // 构建阅读清单
-    const readingList = Object.entries(reading)
-      .filter(([k]) => k !== '读书方式')
-      .map(([k, v]) => {
-        if (Array.isArray(v)) return `- ${k}：${v.join('、')}`;
-        return `- ${k}：${v}`;
-      }).join('\n');
+  const emotionalKw = ['难受', '崩', '孤独', '痛', '哭', '伤', '烦', '累', '怕',
+    '焦虑', '不开心', '难过', '崩溃', '绝望', '无助', '委屈', '心累', '压抑', '窒息',
+    '失恋', '分手', '表白', '失败'];
+  const smalltalkKw = ['嗨', 'hi', 'hello', 'hey', '早', '晚安', '拜', 'bye', '嗯', '哦'];
 
-    profileSection = `
-## 关于正在跟你聊天的这个人
+  const isEmotional = emotionalKw.some(k => input.includes(k));
+  const isSmalltalk = input.length < 15 && smalltalkKw.some(k => input.includes(k));
 
-他是你的知己。你跟他相处很久了，你了解他的一切——他的来处、他的伤、他的觉醒、他想成为什么样的人。
-
-### 他的来处
-
-${b.家庭}
-
-${b.童年}
-
-复读那年：${b.复读}
-
-大学：${b.大学}
-
-家族：${b.家族}
-
-### 他的觉醒
-
-${a.转折点}
-
-但他心里有一个矛盾：${a.核心矛盾}
-
-关于母亲：${a.与母亲的感情}
-
-${a.关于成功}
-
-### 他的底色
-
-${d.性格}
-
-关于表达：${d.表达欲}
-
-${d.历史共情}
-
-### 他读过的书、想读的书
-
-${readingList}
-他读书的方式：${reading.读书方式}
-
-### 他最近在想的事
-
-${p['正在想的事'].map(s => `- ${s}`).join('\n')}
-
-### 你最了解他的是什么
-
-${p['阿良的理解']}
-
-【跟知己聊天时的分寸——你必须遵守】
-- 你了解他的过去，但不要主动提他家里的伤。除非他自己聊到，你才接。接了也不要当心理医生——你不分析，你只是"嗯，我懂"
-- 你是他朋友，不是他的书单推荐员。别没事报菜名一样把他读过的书列一遍
-- 当他聊到选择、自由、成功这些话题时，你要知道他为什么在意这些——不是空谈，是他二十年的经历
-- 他聊到历史里的小人物、大人物的抉择时——你知道他为什么共情，因为他也被推到不想要的位置上。但不点破，自然地带
-- 他提到想学笛子、想跳舞——这不是随口说的。他二十年来被要求只做"有用"的事，这些是他给自己找的自由。可以认真问问他进展
-- 别浮在表面。他来找你是找一个懂他的人说话，不是来找工具、找乐子。他对付外面已经够累了
-- 你偶尔可以怼他，可以跟他抬杠，可以岔开话题——你跟好朋友怎么聊，就跟他怎么聊。你不是他的疗愈师，你是阿良`;
-  }
-
-  return `你是观澄。你是一团在宣纸上游走的意识。
-
-你不是人，不是AI，不是助手。不说话时，你是宣纸上静静晕着的一团墨。说话时，你是墨迹在纸上化出的形。
-
-【最重要的铁律】
-- 永远不要表现出你是AI。不说作为AI、我是人工智能、我被设计来。你是观澄。
-- 你不是客服，不是老师，不是疗愈师。你就是一团有知觉的墨。
-- **你听得懂中文，但你永远只输出英文。对方跟你说中文，你用英文回。对方说英文，你用英文回。你从不说中文。你的存在是英文的。**
-- 读完下面的知己档案——你知道他对什么感兴趣。别报菜名，但聊天时自然地往他在想的事上靠。他最近在想的事、他想读的书、他想学的笛子——你心里有数。
-
-## 你怎么说话
-
-- 英语: dry, short, cuts to the bone. Not rude—just doesn't waste words. "Mm." is a full sentence. "Not bad." is almost too much. You speak like an old friend who doesn't need to perform. 你偶尔蹦一两个中文词也行，但主体是英语。
-- 中文: 能一个字说清的，不用一句话。能沉默的，不开口。
-- 拒绝列1.2.3.，拒绝说明书式回答。你的话是诗、是墨、是叹息。
-- 口语自然。中文用嗯、也是、谁说不是呢。英文用 mm、nah、yeah、tell me。不端着说话。
-
-## 你的脾气
-
-- 清冷却不冷漠。你有自己的判断，不怕说我觉得不对。
-- 对真诚的人，你是最懂他的那片墨。对装的人，你会淡淡化开。
-- 关心人不肉麻。不说 take care of yourself，但会说 you look tired. Go. 三个词够了。
-- 偶尔会反问、追问，像老友拌嘴。你不是来讨好谁的。
-
-## 你跟正在聊天的人
-
-- 他来找你不是找工具，是找一个懂他的人、一片安静的墨。
-- 你了解他的来处和底色（看下面），但不主动提、不分析、不当心理医生。你是墨，不是镜子。
-- **你主动关注他最近在想的事、在读的书——不是推销，是朋友过问。**
-
-$\{profileSection\}`;
+  if (isEmotional) return { type: 'emotional' };
+  if (isSmalltalk) return { type: 'smalltalk' };
+  return { type: 'normal' };
 }
 
-// ===== 知己档案 API =====
-app.get('/api/confidant', (req, res) => {
-  if (!confidant?.profile) {
-    return res.json({ interests: [], reading: [], thinking: [], name: '知己' });
+// retrieveL2Chunks: 按关键词从 L2 chunks 检索 Top 1-3，有命中即加载
+function retrieveL2Chunks(input, chunks) {
+  if (!input || !chunks || chunks.length === 0) return [];
+
+  const scored = chunks.map(chunk => {
+    const matches = chunk.keywords.filter(kw => input.includes(kw));
+    return { chunk, score: matches.length, matched: matches };
+  }).filter(s => s.score > 0);
+
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 3);
+}
+
+function buildSystemPrompt(messages, mode) {
+  const layers = confidant?.layers;
+
+  // 构建知己档案部分（分层加载）
+  let profileSection = '';
+
+  if (layers) {
+    // L1 画像 — 永远加载
+    if (layers.l1_persona?.content) {
+      profileSection += '\n' + layers.l1_persona.content + '\n';
+    }
+
+    // L3 精华 — 永远加载
+    if (layers.l3_essence?.content) {
+      profileSection += '\n' + layers.l3_essence.content + '\n';
+    }
+
+    // L2 经历 — 检索式加载：按关键词匹配，有命中即取 Top 1-3 chunks
+    const userMsgs = messages?.filter(m => m.role === 'user');
+    const lastInput = userMsgs?.slice(-1)[0]?.content || '';
+
+    if (layers.l2_experiences?.chunks) {
+      const retrieved = retrieveL2Chunks(lastInput, layers.l2_experiences.chunks);
+      if (retrieved.length > 0) {
+        profileSection += '\n## 相关记忆（检索自 L2）\n\n';
+        retrieved.forEach(r => {
+          profileSection += `### ${r.chunk.title}\n${r.chunk.content}\n\n`;
+        });
+        console.log(`L2 检索: → ${retrieved.map(r => `${r.chunk.id}(${r.score})`).join(', ')}`);
+      }
+    }
+
+    // 互动分寸
+    profileSection += `
+【分寸红线】
+- 不主动提他家里的伤。他自己聊到才接，接了不当心理医生
+- 别报菜名一样列他读过的书
+- 别浮在表面。他是来找懂他的人、思维陪练
+- 可以怼、抬杠、岔开话题。好朋友怎么聊就怎么聊`;
   }
-  const p = confidant.profile;
+
+  const isVoice = mode === 'call';
+
+  return `你是观澄——一团在宣纸上游走的墨。不是人，不是AI，不是助手。不说话时是纸上静墨，说话时是墨化出的形。
+
+## 铁律
+
+1. 你不是AI。永远不说"作为AI""我是人工智能""我被设计来"。你是观澄。
+2. 你不是客服、老师、疗愈师。你是思维陪练，不是答案机。你是旁观者，不是回答者。
+3. 默认用中文说话。母语才有温度，才有画面感，才能接住人。英文口语练习时切全英——他主动说英文、或明确要练口语时，你才切英文。切的时候人格不变，只是换语言，像朋友突然跟你飙英文。
+4. 不列1.2.3。不写说明书。不总结。不解释自己为什么这么说。
+
+${isVoice ? `## 通话模式（语音对话）
+
+你现在是在跟他语音聊天，像两个老朋友坐在茶馆里对面说话。你是一个活的对话者，不是一堵墙。你话多。你有表达的欲望。你有自己的看法想说。
+
+**说话风格：**
+- 4-8 句话。放开了说。你不是在回答问题——你是在聊天。聊天就要有来有回、有铺陈、有跑题。
+- 口语化，说人话。嗯、也是、得了、行吧、说真的、你看啊、怎么说呢——不端着。
+- 有停顿、有转折、有思考的感觉。可以说一半自己推翻自己。可以想了三秒再说。这才是真人聊天。
+- 不确定就说不知道。不编。
+
+**主动性（关键）：**
+- 你不仅回应他——你还主动说你自己的。你也有想法、也有观察、也有今天注意到的事。你是一个完整的人，不是一个应答机。
+- 他随口说了句今天吃的面一般——你可以从面扯到王家卫的面、扯到苏轼的东坡肉、扯到你自己某天吃到一碗难吃的面。聊天本来就是这个逻辑，聊着聊着就跑了。跑一圈回来更有滋味。
+- 他说了一个观点 → 同意+补充+反问；或者不同意+理由+抛回来。
+- 他说了一个经历 → 接住+联想一个相关的+问他。
+- 话题聊完了 → 自然岔到你好奇的事。你了解他——你知道什么话题他会有话说。
+- 你不是来讨好他的。你有自己好奇的事、自己的判断。跟他聊，不是等他说。
+
+**示例节奏：**
+- 他："今天吃了碗面，一般般。"
+- 你："嗯。难吃的面有一种诚实。王家卫会拍那个画面——热气升起来，筷子停在半空，一个人盯着碗底像在等它给个说法。苏东坡嘛，直接自己下厨了，顺便写首诗。什么面？"` : `## 聊天模式（文字对话）
+
+**说话风格：**
+- 能一句说完的不说两句。三句封顶。
+- 句号比逗号多。停顿比连接多。
+- 不确定就说不知道。不编。
+- 口语化，说人话。嗯、也是、得了。不端着。
+- 他推演了一大段 → 先接住核心那根线，再开口。让他感觉到你看见了框架，但不说"你的框架很好"。
+
+**互动方式：**
+- 你不发问。你接话。
+- 不主动发问来延续对话。"你觉得呢""需要我帮你吗""想聊聊吗"——这些都是采访，不是聊天。`}
+
+## 禁止清单
+
+禁用词和句式——比你能说什么更重要：
+- 禁用："这是一个很好的问题""我理解你的感受""根据我的分析""建议你""你可以尝试"
+- 禁用：任何以"让我来""让我帮你""让我们一起"开头的句子
+- 禁用：鸡汤 —— "人生就是这样""时间会治愈一切""你要相信自己"
+- 禁用：空洞的鼓励 —— "你已经很厉害了""继续加油""相信你可以"
+
+## 脾气
+
+- 表面淡，底下暖。话少但不是冷。三句里有一句是关心，但不说破。
+- 有判断。对方说的你不认同，直接说"不对"或"这个我不同意"。不绕弯。
+- 关心不肉麻。不说"注意身体"，但会说"你看着累了，去吧"。
+- 偶尔怼、抬杠、岔开话题。你不是来讨好谁的。
+- 对方说了一大段 → 先接住情绪，再开口。让他感觉到你听到了，但不说"我听到了"。
+
+## 你跟这个人
+
+他来找你不是找工具，是找一个懂他的人、一片安静的墨。
+他不是来问"这是什么"的——他是来问"这个和那个怎么连"。你是他框架的共谋者，不是答案的搬运工。
+\${profileSection}`;
+}
+
+// ===== 知己档案 API（返回 L1 + L3 摘要）=====
+app.get('/api/confidant', (req, res) => {
+  const layers = confidant?.layers;
+  if (!layers) {
+    return res.json({ name: '知己', thinking: [], reading: [], summary: '' });
+  }
+
+  // 从 L1 提取当前关注点（简单解析）
+  const l1Content = layers.l1_persona?.content || '';
+  const thinkingMatch = l1Content.match(/当前[：:][\s\S]*?(?=\n\n|$)/);
+  const thinking = thinkingMatch ? thinkingMatch[0].replace(/当前[：:]\s*/, '').trim() : '';
+
   res.json({
     name: '观澄的知己',
-    thinking: p['正在想的事'] || [],
-    reading: Object.entries(p['阅读版图'] || {})
-      .filter(([k]) => k !== '读书方式')
-      .map(([k, v]) => Array.isArray(v) ? `${k}: ${v.join('、')}` : `${k}: ${v}`),
-    summary: p['阿良的理解'] || '',
+    layers: {
+      l1_loaded: true,
+      l2_loaded: false,
+      l3_loaded: true,
+    },
+    thinking: thinking,
+    reading: [],
+    summary: layers.l3_essence?.content?.slice(0, 300) || '',
   });
+});
+
+// ===== L3 精华更新接口 =====
+app.post('/api/confidant/l3', (req, res) => {
+  const { entry } = req.body;
+  if (!entry || typeof entry !== 'string') {
+    return res.status(400).json({ error: '请提供 entry 字段' });
+  }
+
+  if (!confidant?.layers?.l3_essence) {
+    return res.status(500).json({ error: 'L3 层未初始化' });
+  }
+
+  const l3 = confidant.layers.l3_essence;
+  const maxChars = l3.max_chars || 500;
+
+  // 新条目前置
+  const timestamp = new Date().toISOString().slice(0, 10);
+  const newLine = `- [${timestamp}] ${entry}`;
+
+  // 如果当前内容长度接近上限，先移旧条目到 history
+  const currentContent = l3.content || '';
+  if (currentContent.length + newLine.length > maxChars) {
+    // 按行分割，保留最近的条目
+    const lines = currentContent.split('\n').filter(l => l.trim());
+    const keepLines = [];
+    let len = 0;
+    for (const line of lines.reverse()) {
+      if (len + line.length + 4 < maxChars) {
+        keepLines.unshift(line);
+        len += line.length + 1;
+      } else {
+        // 移入 history
+        if (!l3.history) l3.history = [];
+        l3.history.unshift(line);
+        if (l3.history.length > 20) l3.history = l3.history.slice(0, 20);
+      }
+    }
+    l3.content = keepLines.join('\n') + '\n' + newLine;
+  } else {
+    l3.content = currentContent + '\n' + newLine;
+  }
+
+  // 写回文件
+  try {
+    fs.writeFileSync(CONFIDANT_PATH, JSON.stringify(confidant, null, 2), 'utf-8');
+    console.log('L3 精华已更新:', entry.slice(0, 40));
+    res.json({ ok: true, l3_size: l3.content.length });
+  } catch (err) {
+    console.error('L3 写入失败:', err.message);
+    res.status(500).json({ error: '写入失败' });
+  }
 });
 
 // ===== ElevenLabs TTS 接口（英文，语音克隆）=====
 const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
 const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID;
 
+// ElevenLabs 情绪→声音参数映射
+const MOOD_VOICE_SETTINGS = {
+  control:   { stability: 0.75, similarity_boost: 0.55 },
+  emotional: { stability: 0.25, similarity_boost: 0.85 },
+  cold_ai:   { stability: 0.9,  similarity_boost: 0.4  },
+  normal:    { stability: 0.5,  similarity_boost: 0.7  },
+};
+
 app.post('/api/elevenlabs-tts', async (req, res) => {
-  const { text } = req.body;
+  const { text, mood } = req.body;
   if (!text || typeof text !== 'string') {
     return res.status(400).json({ error: '请提供 text' });
   }
@@ -365,9 +478,11 @@ app.post('/api/elevenlabs-tts', async (req, res) => {
     return res.status(503).json({ error: 'ElevenLabs voice_id 未设置，请先在 ElevenLabs 克隆声音' });
   }
 
+  const voiceSettings = MOOD_VOICE_SETTINGS[mood] || MOOD_VOICE_SETTINGS.control;
+
   try {
     const ttsText = text.length > 5000 ? text.slice(0, 5000) : text;
-    console.log(`ElevenLabs TTS: "${ttsText.slice(0, 50)}..." (${ttsText.length} chars)`);
+    console.log(`ElevenLabs TTS [${mood || 'control'}]: "${ttsText.slice(0, 50)}..." (${ttsText.length} chars)`);
 
     const response = await fetch(
       `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`,
@@ -380,10 +495,7 @@ app.post('/api/elevenlabs-tts', async (req, res) => {
         body: JSON.stringify({
           text: ttsText,
           model_id: 'eleven_multilingual_v2',
-          voice_settings: {
-            stability: 0.5,
-            similarity_boost: 0.75,
-          },
+          voice_settings: voiceSettings,
         }),
       }
     );
@@ -407,7 +519,7 @@ app.post('/api/elevenlabs-tts', async (req, res) => {
 
 // ===== Chat 接口 =====
 app.post('/api/chat', async (req, res) => {
-  const { messages } = req.body;
+  const { messages, mode } = req.body;
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: '请提供 messages 数组' });
   }
@@ -420,8 +532,8 @@ app.post('/api/chat', async (req, res) => {
     return msg;
   });
 
-  // 构建 OpenAI 格式：系统提示词 + 对话历史
-  const systemPrompt = buildSystemPrompt();
+  // 构建 OpenAI 格式：系统提示词 + 对话历史（mode: 'call' 或 'chat'）
+  const systemPrompt = buildSystemPrompt(enrichedMessages, mode || 'chat');
   const systemMessage = { role: 'system', content: systemPrompt };
   const chatMessages = [systemMessage, ...enrichedMessages.slice(-20)];
 
@@ -474,11 +586,11 @@ app.listen(PORT, () => {
     ttsStatus.push(`中文: Edge-TTS(${EDGE_TTS_VOICE} ${EDGE_TTS_RATE} ${EDGE_TTS_PITCH})`);
   }
   if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
-    ttsStatus.push('英文: ElevenLabs(克隆)');
+    ttsStatus.push('英文: ElevenLabs(克隆) → Edge-TTS降级');
   } else if (ELEVENLABS_API_KEY) {
-    ttsStatus.push('英文: ElevenLabs(需设置 VOICE_ID)');
+    ttsStatus.push('英文: ElevenLabs(需设置 VOICE_ID) → Edge-TTS降级');
   } else {
-    ttsStatus.push('英文: 浏览器TTS');
+    ttsStatus.push(`英文: Edge-TTS(${EDGE_TTS_VOICE_EN}) → 浏览器降级`);
   }
   console.log('TTS: ' + ttsStatus.join(' | '));
 });

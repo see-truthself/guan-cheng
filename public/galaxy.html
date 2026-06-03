@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>心之所想 · 力之所及</title>
+    <style>
+        :root { --bg: #060a10; }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: var(--bg); overflow: hidden;
+            font-family: "PingFang SC", "Hiragino Sans GB", "Noto Serif SC", serif;
+            cursor: none; height: 100vh; width: 100vw;
+            user-select: none; -webkit-user-select: none;
+        }
+        #particle-canvas {
+            position: fixed; top: 0; left: 0;
+            width: 100%; height: 100%; z-index: 1; pointer-events: none;
+        }
+        #debug-video {
+            position: fixed; bottom: 20px; right: 20px;
+            width: 100px; height: 75px; border-radius: 10px;
+            border: 1px solid rgba(255,255,255,0.25);
+            z-index: 100; opacity: 0.7; pointer-events: none;
+            transform: scaleX(-1); display: none;
+            background: #000; transition: opacity 0.6s;
+        }
+        #cam-indicator {
+            position: fixed; top: 18px; right: 22px;
+            width: 10px; height: 10px; border-radius: 50%;
+            z-index: 110; pointer-events: none;
+            transition: all 0.5s ease; box-shadow: 0 0 8px currentColor;
+        }
+        #cam-indicator.loading { background: #f0a030; color: #f0a030; animation: pulse-indicator 1s ease-in-out infinite; }
+        #cam-indicator.ready   { background: #4ade80; color: #4ade80; animation: pulse-indicator 2s ease-in-out infinite; }
+        #cam-indicator.error   { background: #f87171; color: #f87171; animation: none; }
+        #cam-indicator.off     { background: #555; color: #555; animation: none; }
+        @keyframes pulse-indicator {
+            0%,100% { box-shadow: 0 0 6px currentColor; }
+            50% { box-shadow: 0 0 18px currentColor, 0 0 30px currentColor; }
+        }
+        #loading-toast {
+            position: fixed; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); z-index: 90;
+            pointer-events: none; font-size: 13px; color: #8aa0b8;
+            letter-spacing: 0.15em; opacity: 0; transition: opacity 0.8s;
+            background: rgba(6,10,16,0.8); padding: 8px 20px;
+            border-radius: 20px; border: 1px solid rgba(180,150,120,0.2);
+            backdrop-filter: blur(8px);
+        }
+        #loading-toast.show { opacity: 0.8; }
+        #hint-text {
+            position: fixed; bottom: 36px; left: 50%;
+            transform: translateX(-50%); z-index: 80;
+            pointer-events: none; font-size: 15px; color: #d4b896;
+            letter-spacing: 0.1em; text-align: center;
+            transition: all 0.4s ease; opacity: 0.75;
+        }
+    </style>
+</head>
+<body>
+    <div id="particle-canvas"></div>
+    <div id="cam-indicator" class="off"></div>
+    <div id="loading-toast">✦ 正在连接星辰 ✦</div>
+    <div id="hint-text">🖐 张开=散 · ✊ 攥拳=聚 · 🫶 比心=爱心 · ☝️ 食指=运转</div>
+    <video id="debug-video" playsinline muted></video>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "@mediapipe/tasks-vision": "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { HandLandmarker, FilesetResolver } from '@mediapipe/tasks-vision';
+
+        const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        const P_COUNT = isMobile ? 12000 : 40000;
+
+        // ==================== 场景 ====================
+        const scene = new THREE.Scene();
+        const worldGroup = new THREE.Group();
+        scene.add(worldGroup);
+
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 2, 15);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        document.getElementById('particle-canvas').appendChild(renderer.domElement);
+
+        // ==================== 贴图 ====================
+        function glowTex(r, g, b, s) {
+            const c = document.createElement('canvas'); c.width = c.height = s;
+            const ctx = c.getContext('2d'), h = s / 2;
+            const gd = ctx.createRadialGradient(h, h, 0, h, h, h);
+            gd.addColorStop(0, `rgba(${r},${g},${b},1)`);
+            gd.addColorStop(0.06, `rgba(${r},${g},${b},0.9)`);
+            gd.addColorStop(0.25, `rgba(${r},${g},${b},0.35)`);
+            gd.addColorStop(0.55, 'rgba(0,0,0,0.03)');
+            gd.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = gd; ctx.fillRect(0, 0, s, s);
+            return new THREE.CanvasTexture(c);
+        }
+        const texBright = glowTex(255, 255, 245, 128);
+        const texWarm = glowTex(255, 235, 190, 128);
+        const texCool = glowTex(200, 225, 255, 128);
+        const texGold = glowTex(255, 215, 140, 96);
+        const texStar = glowTex(255, 255, 255, 64);
+        const texTiny = glowTex(255, 250, 235, 32);
+
+        // ==================== 核心星光球（三层 + 射线） ====================
+        const coreGroups = [];
+        function createCoreSphere(count, radius, colorRGB, matSize, texture, opacity) {
+            const geo = new THREE.BufferGeometry();
+            const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), base = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                const th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1), r = radius * (0.4 + Math.random() * 0.6);
+                pos[i*3] = base[i*3] = r * Math.sin(ph) * Math.cos(th);
+                pos[i*3+1] = base[i*3+1] = r * Math.sin(ph) * Math.sin(th);
+                pos[i*3+2] = base[i*3+2] = r * Math.cos(ph);
+                const br = 0.6 + Math.random() * 0.4;
+                col[i*3] = colorRGB[0]/255 * br; col[i*3+1] = colorRGB[1]/255 * br; col[i*3+2] = colorRGB[2]/255 * br;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+            const mat = new THREE.PointsMaterial({ size: matSize, map: texture, vertexColors: true, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity });
+            const pts = new THREE.Points(geo, mat); pts.frustumCulled = false;
+            worldGroup.add(pts);
+            return { points: pts, positions: pos, base, count, mat };
+        }
+        coreGroups.push(createCoreSphere(isMobile?300:600, 0.35, [255,255,240], isMobile?0.12:0.08, texBright, 0.95));
+        coreGroups.push(createCoreSphere(isMobile?500:1000, 0.7, [255,220,150], isMobile?0.14:0.1, texWarm, 0.85));
+        coreGroups.push(createCoreSphere(isMobile?400:800, 1.15, [180,210,250], isMobile?0.07:0.05, texCool, 0.7));
+
+        // 光芒射线
+        const rayCount = isMobile ? 150 : 350;
+        const rayGeo = new THREE.BufferGeometry();
+        const rayPos = new Float32Array(rayCount*3), rayBase = new Float32Array(rayCount*3), rayCol = new Float32Array(rayCount*3);
+        for (let i = 0; i < rayCount; i++) {
+            const th = Math.random()*Math.PI*2, ph = Math.acos(2*Math.random()-1), len = 0.5+Math.random()*2.2;
+            rayPos[i*3]=rayBase[i*3]=Math.sin(ph)*Math.cos(th)*len;
+            rayPos[i*3+1]=rayBase[i*3+1]=Math.sin(ph)*Math.sin(th)*len;
+            rayPos[i*3+2]=rayBase[i*3+2]=Math.cos(ph)*len;
+            rayCol[i*3]=0.9; rayCol[i*3+1]=0.78; rayCol[i*3+2]=0.5;
+        }
+        rayGeo.setAttribute('position', new THREE.BufferAttribute(rayPos,3));
+        rayGeo.setAttribute('color', new THREE.BufferAttribute(rayCol,3));
+        const rayMat = new THREE.PointsMaterial({ size:isMobile?0.035:0.022, map:texTiny, vertexColors:true, blending:THREE.AdditiveBlending, depthWrite:false, transparent:true, opacity:0.55 });
+        const rayPts = new THREE.Points(rayGeo, rayMat); rayPts.frustumCulled=false;
+        worldGroup.add(rayPts);
+        const rayGroup = { points: rayPts, positions: rayPos, base: rayBase, count: rayCount };
+
+        // ==================== 星系粒子 ====================
+        const galaxyGeo = new THREE.BufferGeometry();
+        const positions = new Float32Array(P_COUNT*3), colors = new Float32Array(P_COUNT*3), extra = new Float32Array(P_COUNT*3);
+        const heartTargets = new Float32Array(P_COUNT*3);
+
+        for (let i = 0; i < P_COUNT; i++) {
+            const i3 = i*3;
+            const radius = 1.5 + Math.random()*13 + Math.pow(Math.random(),3)*6;
+            const spin = radius*0.6, angle = Math.random()*Math.PI*2;
+            positions[i3] = Math.cos(angle+spin)*radius;
+            positions[i3+1] = (Math.random()-0.5)*(3/(radius+1));
+            positions[i3+2] = Math.sin(angle+spin)*radius;
+            extra[i3] = radius; extra[i3+1] = angle; extra[i3+2] = 0.3+Math.random()*2;
+            const mixed = new THREE.Color(0x88ccff).lerp(new THREE.Color(0xffccaa), Math.random());
+            colors[i3] = mixed.r; colors[i3+1] = mixed.g; colors[i3+2] = mixed.b;
+
+            // 爱心预计算
+            const t = (i/P_COUNT)*Math.PI*2;
+            const sx = 16*Math.pow(Math.sin(t),3), sy = 13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t);
+            heartTargets[i3]=sx*0.35+(Math.random()-0.5)*1.2;
+            heartTargets[i3+1]=sy*0.35+(Math.random()-0.5)*1.2;
+            heartTargets[i3+2]=(Math.random()-0.5)*2.5;
+        }
+        galaxyGeo.setAttribute('position', new THREE.BufferAttribute(positions,3));
+        galaxyGeo.setAttribute('color', new THREE.BufferAttribute(colors,3));
+        const galaxyMat = new THREE.PointsMaterial({ size:0.12, map:texStar, vertexColors:true, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, opacity:0.75 });
+        const galaxyPoints = new THREE.Points(galaxyGeo, galaxyMat);
+        worldGroup.add(galaxyPoints);
+
+        // ==================== 手势检测 ====================
+        let handLandmarker = null, lastVideoTime = -1;
+        let galaxyState = 'rotating', prevState = 'rotating', stateStartTime = 0;
+        let fingerAngVel = 0, lastFAngle = null, lastFTime = 0, handDetected = false;
+        const STATE_DEBOUNCE = 0.5;
+
+        function isFingerUp(lm, tip, pip) { return lm[tip].y < lm[pip].y; }
+
+        function detectGesture(lm) {
+            const iU = isFingerUp(lm,8,6), mU = isFingerUp(lm,12,10), rU = isFingerUp(lm,16,14), pU = isFingerUp(lm,20,18);
+            const allUp = iU&&mU&&rU&&pU, allDown = !iU&&!mU&&!rU&&!pU;
+            const onlyIdx = iU&&!mU&&!rU&&!pU;
+            const tiDist = Math.hypot(lm[4].x-lm[8].x, lm[4].y-lm[8].y);
+            if (tiDist<0.06 && !mU&&!rU&&!pU) return 'heart';
+            if (onlyIdx) return 'rotating';
+            if (allUp) return 'scattering';
+            if (allDown) return 'gathering';
+            return null;
+        }
+
+        async function initMP() {
+            try {
+                document.getElementById('cam-indicator').className = 'loading';
+                document.getElementById('loading-toast').classList.add('show');
+                const vision = await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+                handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                    baseOptions: { modelAssetPath:'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', delegate:'GPU' },
+                    runningMode:'VIDEO', numHands:1,
+                });
+                const stream = await navigator.mediaDevices.getUserMedia({ video:{width:640,height:480} });
+                const video = document.createElement('video');
+                video.srcObject=stream; video.setAttribute('playsinline',''); video.setAttribute('muted','');
+                await video.play();
+                await new Promise(r=>{const ck=()=>{if(video.videoWidth>0)r();else requestAnimationFrame(ck);};ck();});
+                document.getElementById('debug-video').srcObject=stream;
+                document.getElementById('debug-video').style.display='block';
+                document.getElementById('cam-indicator').className='ready';
+                document.getElementById('loading-toast').classList.remove('show');
+                detectHand(video);
+            } catch(e) {
+                console.error('手势:',e);
+                document.getElementById('cam-indicator').className='error';
+                document.getElementById('loading-toast').textContent='摄像头权限 / localhost';
+            }
+        }
+
+        function detectHand(video) {
+            if (!handLandmarker) { requestAnimationFrame(()=>detectHand(video)); return; }
+            if (video.currentTime!==lastVideoTime && video.videoWidth>0) {
+                lastVideoTime=video.currentTime;
+                try {
+                    const result = handLandmarker.detectForVideo(video, performance.now());
+                    if (result.landmarks && result.landmarks.length>0) {
+                        const lm = result.landmarks[0];
+                        handDetected = true;
+                        const fx=lm[8].x-0.5, fy=lm[8].y-0.5, fa=Math.atan2(fx,fy), n=performance.now()/1000;
+                        if (lastFAngle!==null&&lastFTime>0) { let d=fa-lastFAngle; if(d>Math.PI)d-=Math.PI*2; if(d<-Math.PI)d+=Math.PI*2; const dt=n-lastFTime; if(dt>0&&dt<0.5) fingerAngVel+=(d/dt-fingerAngVel)*0.4; }
+                        lastFAngle=fa; lastFTime=n;
+                        const gesture = detectGesture(lm);
+                        if (gesture && gesture!==galaxyState && n-stateStartTime>STATE_DEBOUNCE) {
+                            prevState=galaxyState; galaxyState=gesture; stateStartTime=n;
+                            const labels={rotating:'☝️ 星河运转', scattering:'🖐 星辰飞散', gathering:'✊ 万物归心', heart:'🫶 爱心'};
+                            document.getElementById('hint-text').textContent=labels[gesture];
+                        }
+                    } else { handDetected=false; }
+                } catch(e) {}
+            }
+            requestAnimationFrame(()=>detectHand(video));
+        }
+
+        // ==================== 动画 ====================
+        const clock = new THREE.Clock();
+        let elapsedTotal = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = Math.min(clock.getDelta(), 0.1);
+            elapsedTotal += delta;
+
+            if (!handDetected) fingerAngVel *= Math.pow(0.92, delta*60);
+
+            const posAttr = galaxyGeo.attributes.position;
+            const colAttr = galaxyGeo.attributes.color;
+            const rotMul = galaxyState==='scattering'?1.5:(galaxyState==='gathering'?0.2:(galaxyState==='heart'?0.05:1.0));
+
+            // 手指旋转 worldGroup
+            worldGroup.rotation.y += fingerAngVel * delta * 2.0;
+
+            for (let i = 0; i < P_COUNT; i++) {
+                const i3 = i*3;
+                const rad = extra[i3], angBase = extra[i3+1], spd = extra[i3+2];
+                const cAng = angBase + elapsedTotal*0.1*spd*rotMul;
+                let tx, ty, tz, sf = 1.0;
+
+                if (galaxyState==='heart') {
+                    tx=heartTargets[i3]; ty=heartTargets[i3+1]; tz=heartTargets[i3+2];
+                } else {
+                    if (galaxyState==='scattering') sf=2.2;
+                    else if (galaxyState==='gathering') sf=0.25;
+                    tx=Math.cos(cAng)*rad*sf; ty=(Math.random()-0.5)*(1.5/(rad*sf+1)); tz=Math.sin(cAng)*rad*sf;
+                }
+                const ls = galaxyState==='heart'?0.06:0.03;
+                posAttr.array[i3]+=(tx-posAttr.array[i3])*ls;
+                posAttr.array[i3+1]+=(ty-posAttr.array[i3+1])*ls;
+                posAttr.array[i3+2]+=(tz-posAttr.array[i3+2])*ls;
+
+                let cr,cg,cb;
+                if (galaxyState==='heart') {cr=1;cg=0.35;cb=0.4;}
+                else if (galaxyState==='gathering') {cr=0.7;cg=0.5;cb=0.9;}
+                else if (galaxyState==='scattering') {cr=0.85;cg=0.7;cb=0.4;}
+                else { const m=new THREE.Color(0x88ccff).lerp(new THREE.Color(0xffccaa),(i/P_COUNT)); cr=m.r;cg=m.g;cb=m.b; }
+                colAttr.array[i3]+=(cr-colAttr.array[i3])*0.01;
+                colAttr.array[i3+1]+=(cg-colAttr.array[i3+1])*0.01;
+                colAttr.array[i3+2]+=(cb-colAttr.array[i3+2])*0.01;
+            }
+            posAttr.needsUpdate=true; colAttr.needsUpdate=true;
+
+            // 核心球动画
+            const corePulse = 1+Math.sin(elapsedTotal*1.3)*0.04+Math.sin(elapsedTotal*2.3)*0.03;
+            let coreScale, coreRotSpd, coreBright;
+            if (galaxyState==='gathering') { coreScale=0.7; coreRotSpd=3.5; coreBright=1.5; }
+            else if (galaxyState==='scattering') { coreScale=1.3; coreRotSpd=0.6; coreBright=0.8; }
+            else if (galaxyState==='heart') { coreScale=1.0; coreRotSpd=0.2; coreBright=1.3; }
+            else { coreScale=1.0; coreRotSpd=1.0; coreBright=1.0; }
+            const effScale = coreScale*corePulse;
+
+            coreGroups.forEach((cg,idx)=>{
+                const lr = coreRotSpd*(idx===0?1.5:idx===1?1.0:0.6);
+                for (let i=0;i<cg.count;i++) {
+                    const bx=cg.base[i*3],by=cg.base[i*3+1],bz=cg.base[i*3+2];
+                    const ca=Math.cos(lr*delta),sa=Math.sin(lr*delta);
+                    cg.positions[i*3]=(bx*ca-bz*sa)*effScale;
+                    cg.positions[i*3+1]=by*effScale;
+                    cg.positions[i*3+2]=(bx*sa+bz*ca)*effScale;
+                }
+                cg.points.geometry.attributes.position.needsUpdate=true;
+                cg.mat.opacity+=(coreBright*0.9-cg.mat.opacity)*0.05;
+            });
+
+            // 射线
+            for (let i=0;i<rayGroup.count;i++) {
+                const bx=rayGroup.base[i*3],by=rayGroup.base[i*3+1],bz=rayGroup.base[i*3+2];
+                const ca=Math.cos(coreRotSpd*1.8*delta),sa=Math.sin(coreRotSpd*1.8*delta);
+                rayGroup.positions[i*3]=(bx*ca-bz*sa)*effScale;
+                rayGroup.positions[i*3+1]=by*effScale;
+                rayGroup.positions[i*3+2]=(bx*sa+bz*ca)*effScale;
+            }
+            rayGroup.points.geometry.attributes.position.needsUpdate=true;
+            rayGroup.points.material.opacity+=(0.55*coreBright-rayGroup.points.material.opacity)*0.05;
+
+            // 相机微动
+            camera.position.x+=(Math.sin(elapsedTotal*0.22)*0.35-camera.position.x)*0.02;
+            camera.position.y+=(2+Math.cos(elapsedTotal*0.28)*0.25-camera.position.y)*0.02;
+            camera.lookAt(0,0,0);
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize',()=>{
+            camera.aspect=window.innerWidth/window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth,window.innerHeight);
+        });
+
+        initMP(); animate();
+        console.log("%c🌌 星系主宰系统 %c| %c手势控制版","color:#88ccff;font-size:20px;","","color:#8aa0b8;");
+        console.log("%c🖐 张开=散 | ✊ 攥拳=聚 | 🫶 比心=爱心 | ☝️ 食指=运转","color:#a0b0c0;");
+    </script>
+</body>
+</html>

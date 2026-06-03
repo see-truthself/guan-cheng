@@ -1,3 +1,17 @@
 node_modules/
 .env
 .env.local
+
+# Claude Code 本地缓存
+.claude/.claude/
+.claude/settings.local.json
+
+# 临时笔记和抓取内容
+data/claude_code_notes.txt
+data/claude_notes.txt
+data/ganhuo_extracted.txt
+data/wechat_article.txt
+data/wechat_page.html
+
+# 提示词草稿
+public/prompt-v3.md

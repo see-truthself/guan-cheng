@@ -463,6 +463,9 @@ let currentSpd = 0.4;
 let targetAmp = 0.08;
 let targetSpd = 0.4;
 let inkTime = 0;
+let inkMood = 'neutral'; // 'neutral' | 'emotional'
+let inkMoodTimer = null;
+let currentTtsMood = 'control'; // 声音情绪: control | emotional | normal | cold_ai
 
 function setInkState(state) {
   inkState = state;
@@ -470,10 +473,24 @@ function setInkState(state) {
   if (p) { targetAmp = p.amplitude; targetSpd = p.speed; }
 }
 
+function setInkMood(mood) {
+  inkMood = mood;
+  currentTtsMood = mood === 'emotional' ? 'emotional' : 'control';
+  if (inkMoodTimer) clearTimeout(inkMoodTimer);
+  if (mood === 'emotional') {
+    inkMoodTimer = setTimeout(() => {
+      inkMood = 'neutral';
+      currentTtsMood = 'control';
+    }, 6000);
+  }
+}
+
 function drawInkFrame() {
   inkTime += 0.016;
-  currentAmp += (targetAmp - currentAmp) * 0.04;
-  currentSpd += (targetSpd - currentSpd) * 0.04;
+  const moodAmp = inkMood === 'emotional' ? 1.6 : 1.0;
+  const moodSpd = inkMood === 'emotional' ? 1.3 : 1.0;
+  currentAmp += (targetAmp * moodAmp - currentAmp) * 0.04;
+  currentSpd += (targetSpd * moodSpd - currentSpd) * 0.04;
 
   const ctx = inkCtx;
   const s = INK_SIZE;
@@ -818,19 +835,18 @@ async function playGreeting(callback) {
   setCallState('PROCESSING');
   callSubtitle.innerHTML = '';
 
-  // 用 AI 生成个性化英文问候
-  const interests = confidantData?.thinking?.slice(0, 3).join(', ') || '';
-  const readingList = confidantData?.reading?.slice(0, 2).join('; ') || '';
+  // L1 已在系统提示词中，这里只传时间上下文和近期状态
   const timeCtx = new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'night';
+  const recentState = confidantData?.summary || '';
 
-  const greetingPrompt = interests
-    ? `It's ${timeCtx}. The person you care about just showed up. He's been thinking about: ${interests}. He's into: ${readingList}. Say something to him—in English. One or two short lines. Don't ask "how are you" like a robot. Be you: dry, warm underneath, cuts through the noise. Reference something he's into if it feels natural.`
+  const greetingPrompt = recentState
+    ? `It's ${timeCtx}. He just showed up. Recent context: ${recentState.slice(0, 200)}. Say something to him—in English. One or two short lines. Dry, warm underneath. Reference something relevant if it feels natural. Don't ask "how are you" like a robot.`
     : `It's ${timeCtx}. Someone you know just arrived. Say something to him—in English. One or two lines. Dry, real, not performative.`;
 
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [{ role: 'user', content: greetingPrompt }] })
+      body: JSON.stringify({ messages: [{ role: 'user', content: greetingPrompt }], mode: 'call' })
     });
     if (!res.ok) throw new Error('Greeting failed');
 
@@ -920,6 +936,14 @@ function stopRecording() {
   stopSilenceTimer();
 }
 
+function delayedStartListening(delay = 600) {
+  setTimeout(() => {
+    if (currentMode === 'call' && (callState === 'SPEAKING' || callState === 'PROCESSING')) {
+      startListening();
+    }
+  }, delay);
+}
+
 function stopSpeaking() {
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   if ('speechSynthesis' in window) {
@@ -937,7 +961,7 @@ function setSpeaking()   { setCallState('SPEAKING'); }
 //  主动搭话 — 沉默太久观澄自己开口
 // ==================================================================
 let silenceTimer = null;
-const SILENCE_SECONDS = 22; // 22秒没人说话就主动来
+const SILENCE_SECONDS = 8; // 8秒没人说话就主动来
 
 function startSilenceTimer() {
   stopSilenceTimer();
@@ -959,10 +983,10 @@ async function sendProactiveMessage() {
   const recentText = messages.map(m => m.content).join(' ').slice(-200);
   const lang = recentText.trim() ? detectLang(recentText) : 'en';
 
-  // 用对话语言构建提示，让观澄主动开口
+  // 用对话语言构建提示，让观澄主动开口并抛出话题
   const proactiveNote = lang === 'en'
-    ? '[The two of you have been sitting in silence for a while. Like an old friend, say something — one short line. Not "you there?" — more like you noticed something, or wondered aloud. Stay in character.]'
-    : '[你们两个沉默了好一阵。像个老朋友那样，轻轻问一句。别问"在吗"——可以问他在想什么，或者你注意到了什么。一句话，保持你一贯的简洁。]';
+    ? '[Silence. Break it naturally — like a friend who just thought of something. Bring up a topic you know he cares about, or ask him something you\'re genuinely curious about. 2-3 sentences. Don\'t say "you there" — just start talking. Stay in character.]'
+    : '[沉默了。自然地开口——像朋友突然想到什么一样。聊一个你知道他关心的话题，或者问一个你真正好奇的事。两三句。别说"在吗"——直接开始说。保持你的风格。]';
 
   const prompt = [
     ...messages,
@@ -972,7 +996,7 @@ async function sendProactiveMessage() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: prompt })
+      body: JSON.stringify({ messages: prompt, mode: 'call' })
     });
     if (!res.ok) throw new Error('请求失败');
 
@@ -1002,15 +1026,13 @@ async function sendProactiveMessage() {
       if (!ttsPlaying) playNextTTS();
 
       // 播完继续听
-      waitForTTSComplete().then(() => {
-        if (currentMode === 'call' && callState === 'SPEAKING') startListening();
-      });
+      waitForTTSComplete().then(() => delayedStartListening());
     } else {
-      startListening();
+      delayedStartListening(300);
     }
   } catch (err) {
     console.error('Proactive error:', err);
-    startListening();
+    delayedStartListening(500);
   }
 }
 
@@ -1107,13 +1129,14 @@ function showInterimSubtitle(text) {
 //  发送语音消息给 AI
 // ==================================================================
 async function sendVoiceMessage(text) {
+  if (detectContextType(text) === 'emotional') setInkMood('emotional');
   messages.push({ role: 'user', content: text });
   isGenerating = true;
   try {
     setProcessing();
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages })
+      body: JSON.stringify({ messages, mode: 'call' })
     });
     if (!res.ok) throw new Error('请求失败');
 
@@ -1152,13 +1175,9 @@ async function sendVoiceMessage(text) {
     if (remaining) { ttsQueue.push(remaining); if (!ttsPlaying) playNextTTS(); }
     if (fullText) messages.push({ role: 'assistant', content: fullText });
 
-    waitForTTSComplete().then(() => {
-      if (currentMode === 'call' && callState === 'SPEAKING') startListening();
-    });
+    waitForTTSComplete().then(() => delayedStartListening());
     if (callState === 'PROCESSING') {
-      waitForTTSComplete().then(() => {
-        if (currentMode === 'call' && callState === 'PROCESSING') startListening();
-      });
+      waitForTTSComplete().then(() => delayedStartListening());
     }
   } catch (err) {
     console.error('Chat error:', err);
@@ -1173,15 +1192,21 @@ async function sendVoiceMessage(text) {
 function extractSentences(text) {
   const sentences = [];
   let buf = '';
-  for (const ch of text) {
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
     buf += ch;
-    if ('。！？；\n'.includes(ch)) {
+    // 中英文断句标点：中英文句号问号感叹号分号 + 换行
+    const isDelimiter = '。！？；\n!?'.includes(ch);
+    // 英文句号：后面是空格或结尾才算断句，避免拆开 Mr. / e.g. / 数字
+    const isEnglishPeriod = ch === '.' && (i + 1 >= text.length || text[i + 1] === ' ' || text[i + 1] === '\n');
+    if (isDelimiter || isEnglishPeriod) {
       const s = buf.trim();
       if (s) sentences.push(s);
       buf = '';
     }
   }
-  if (buf.length >= 200) { const s = buf.trim(); if (s) sentences.push(s); }
+  // 缓冲区超过150字时强制送出
+  if (buf.length >= 150) { const s = buf.trim(); if (s) sentences.push(s); buf = ''; }
   return sentences;
 }
 
@@ -1189,6 +1214,16 @@ function extractSentences(text) {
 //  TTS 队列
 // ==================================================================
 const TTS_MODE = 'edge';
+const EDGE_TTS_VOICE_EN = 'en-GB-RyanNeural'; // 英文降级语音
+
+// 客户端情绪检测（与服务端 decideContext 保持同步）
+function detectContextType(input) {
+  if (!input || typeof input !== 'string') return 'normal';
+  const emotionalKw = ['难受', '崩', '孤独', '痛', '哭', '伤', '烦', '累', '怕',
+    '焦虑', '不开心', '难过', '崩溃', '绝望', '无助', '委屈', '心累', '压抑', '窒息',
+    '失恋', '分手', '表白', '失败'];
+  return emotionalKw.some(k => input.includes(k)) ? 'emotional' : 'normal';
+}
 
 function detectLang(text) {
   let cjk = 0, ascii = 0;
@@ -1202,20 +1237,26 @@ function detectLang(text) {
 
 async function playNextTTS() {
   if (ttsQueue.length === 0) { ttsPlaying = false; return; }
+  if (ttsPlaying) return; // 防止重复播放：audio.onended 会自行链式调用下一个
   ttsPlaying = true;
   const text = ttsQueue.shift();
 
-  // 只走 ElevenLabs，失败一次则静默跳过
+  // 三层降级：ElevenLabs → Edge-TTS → 浏览器TTS
+  // (各函数成功时在 onended 中自行调用 playNextTTS，失败时返回 false 由这里降级)
   try {
-    const ok = await playElevenLabsTTS(text);
+    let ok = await playElevenLabsTTS(text);
     if (!ok) {
-      console.log('ElevenLabs failed, skipping.');
-      playNextTTS(); // 跳过这句，继续下一句
-      return;
+      console.log('ElevenLabs failed, trying Edge-TTS...');
+      ok = await playEdgeTTS(text);
     }
+    if (!ok) {
+      console.log('Edge-TTS failed, falling back to browser TTS');
+      fallbackBrowserTTS(text);
+    }
+    // ok=true 时 playNextTTS 已由 audio.onended 触发，什么都不用做
   } catch (e) {
-    console.log('ElevenLabs error, skipping:', e);
-    playNextTTS();
+    console.log('TTS chain error:', e);
+    fallbackBrowserTTS(text);
   }
 }
 
@@ -1223,10 +1264,11 @@ function playEdgeTTS(text) {
   return new Promise((resolve) => {
     const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
     if (!cleanText.trim()) { resolve(false); return; }
+    const isEnglish = detectLang(cleanText) === 'en';
     const timeout = setTimeout(() => resolve(false), 8000);
     fetch('/api/edge-tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: cleanText }),
+      body: JSON.stringify({ text: cleanText, voice: isEnglish ? EDGE_TTS_VOICE_EN : undefined }),
     })
     .then(res => { if (!res.ok) throw new Error(); return res.blob(); })
     .then(async (blob) => {
@@ -1237,7 +1279,7 @@ function playEdgeTTS(text) {
       try {
         await audio.play();
         audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; playNextTTS(); };
-        audio.onerror  = () => { URL.revokeObjectURL(url); currentAudio = null; playNextTTS(); };
+        audio.onerror  = () => { URL.revokeObjectURL(url); currentAudio = null; resolve(false); };
         resolve(true);
       } catch (e) { URL.revokeObjectURL(url); currentAudio = null; resolve(false); }
     })
@@ -1261,7 +1303,7 @@ function playAliyunTTS(text) {
       try {
         await audio.play();
         audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; playNextTTS(); };
-        audio.onerror  = () => { URL.revokeObjectURL(url); currentAudio = null; playNextTTS(); };
+        audio.onerror  = () => { URL.revokeObjectURL(url); currentAudio = null; resolve(false); };
         resolve(true);
       } catch (e) { URL.revokeObjectURL(url); currentAudio = null; resolve(false); }
     })
@@ -1275,7 +1317,7 @@ function playElevenLabsTTS(text) {
     const timeout = setTimeout(() => { resolve(false); }, 15000);
     fetch('/api/elevenlabs-tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, mood: currentTtsMood }),
     })
     .then(res => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1302,7 +1344,7 @@ function playElevenLabsTTS(text) {
         URL.revokeObjectURL(url);
         if (currentAudio === audio) currentAudio = null;
         resolve(false);
-        playNextTTS();
+        // 不调 playNextTTS()——让外层 playNextTTS 的降级链处理
       };
       try {
         await audio.play();
@@ -1324,12 +1366,27 @@ function fallbackBrowserTTS(text) {
   if (!('speechSynthesis' in window)) { ttsPlaying = false; return; }
   speechSynthesis.resume();
   const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
+  const isEnglish = detectLang(cleanText) === 'en';
   const utter = new SpeechSynthesisUtterance(cleanText);
-  utter.lang = 'zh-CN'; utter.rate = 1.05; utter.pitch = 0.95;
   const voices = speechSynthesis.getVoices();
-  const zhVoice = voices.find(v => v.lang.includes('zh') && v.name.toLowerCase().includes('male'))
-    || voices.find(v => v.lang.includes('zh'));
-  if (zhVoice) utter.voice = zhVoice;
+
+  if (isEnglish) {
+    utter.lang = 'en-GB';
+    utter.rate = 0.95;
+    utter.pitch = 0.9;
+    const enVoice = voices.find(v => v.lang === 'en-GB' && v.name.toLowerCase().includes('male'))
+      || voices.find(v => v.lang.startsWith('en') && v.name.toLowerCase().includes('male'))
+      || voices.find(v => v.lang.startsWith('en'));
+    if (enVoice) utter.voice = enVoice;
+  } else {
+    utter.lang = 'zh-CN';
+    utter.rate = 1.05;
+    utter.pitch = 0.95;
+    const zhVoice = voices.find(v => v.lang.includes('zh') && v.name.toLowerCase().includes('male'))
+      || voices.find(v => v.lang.includes('zh'));
+    if (zhVoice) utter.voice = zhVoice;
+  }
+
   let ended = false;
   utter.onend = () => { ended = true; currentAudio = null; playNextTTS(); };
   utter.onerror = () => {
@@ -1431,6 +1488,7 @@ function appendToBubble(bubble, text) {
 async function sendTextMessage() {
   const text = msgInput.value.trim();
   if (!text || isGenerating) return;
+  if (detectContextType(text) === 'emotional') setInkMood('emotional');
   isGenerating = true;
   sendBtn.disabled = true;
   msgInput.value = '';
@@ -1445,7 +1503,7 @@ async function sendTextMessage() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages })
+      body: JSON.stringify({ messages, mode: 'chat' })
     });
     if (!res.ok) throw new Error('请求失败');
 

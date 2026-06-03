@@ -1,48 +1,67 @@
-# 阿良 — 江湖酒馆里的 AI 对话伙伴
+# 观澄智能交互体
 
-基于《剑来》角色阿良打造的智能交互体。他不是客服、不是助手，他是你在江湖里认识了二十年的老朋友。
+观澄不是客服，也不是普通助手。它是一个在宣纸上游走的智能交互体：平时是静墨，开口时化成话。项目目标是做一个能陪观澄思考、写作、复盘和练口语的日常对话伙伴。
 
-**语音通话 + 文字聊天** 双模式，流式对话，浏览器端语音输入/输出。
+## 启动
 
-## 体验
-
-```
+```bash
 npm install
 npm start
 ```
 
-打开 `http://localhost:3000`，跟阿良聊两句。
+打开 `http://localhost:3000`。
 
-## 能力
+Windows PowerShell 如果拦截 `npm.ps1`，用：
 
-- **语音通话** — Web Speech API 语音输入，SSE 流式响应，浏览器 speechSynthesis / 阿里云语音合成输出
-- **文字聊天** — 流式 SSE 对话，打字机效果
-- **完整人格** — 话少到位、有脾气、会怼人、关心人不肉麻。聊天有跳跃感，像真人
-- **知己画像** — 根据 `data/confidant.json` 动态注入用户档案，阿良懂你是谁、你经历过什么
-- **时间感知** — 根据当前时间调整对话语境（清晨/深夜/午后各有不同的开场）
-
-## 技术栈
-
-- **后端**：Node.js + Express 5
-- **AI 模型**：DeepSeek API（OpenAI 兼容接口）
-- **语音输出**：阿里云 NLS WebSocket 流式 TTS / 浏览器内置 speechSynthesis
-- **语音输入**：Web Speech API，连续识别 + 自动重连
-- **前端**：纯 HTML/CSS/JS，无构建工具，水墨风格 UI
-
-## 项目结构
-
+```bash
+npm.cmd start
 ```
-server.js          — Express 服务，系统提示词，SSE 流式对话
-public/index.html  — 前端 UI，通话状态机，语音/AudioContext 管理
-data/confidant.json — 知己档案（用户画像）
+
+## 当前能力
+
+- 文字聊天：SSE 流式响应，打字机式输出。
+- 语音通话：Web Speech API 语音识别，状态机驱动听、想、说。
+- 流式播报：按句切分响应，边生成边排队 TTS。
+- 多级 TTS：ElevenLabs、Edge TTS、阿里云 NLS、浏览器 speechSynthesis 降级。
+- 三层记忆：`data/confidant.json` 中的 L1 画像、L2 经历、L3 近期状态。
+- 墨迹 UI：Canvas 墨球随通话状态和情绪轻微变化。
+
+## 架构
+
+```text
+public/index.html
+  ├─ call mode: Web Speech API -> /api/chat SSE -> TTS queue
+  ├─ chat mode: textarea -> /api/chat SSE
+  └─ ink canvas: IDLE / LISTENING / PROCESSING / SPEAKING
+
+server.js
+  ├─ DeepSeek OpenAI-compatible chat stream
+  ├─ /api/confidant
+  ├─ /api/confidant/l3
+  ├─ /api/edge-tts
+  ├─ /api/tts
+  └─ /api/elevenlabs-tts
 ```
+
+## 验证
+
+```bash
+npm.cmd run smoke
+```
+
+烟测会检查：
+
+- `package.json` 身份是否为观澄。
+- `data/confidant.json` 三层记忆结构是否存在。
+- `server.js` 语法是否可被 Node 解析。
+- 阿里云 token 过期时间计算是否按毫秒正确缓存。
 
 ## 环境变量
 
 ```bash
 cp .env.example .env
 # 填入 DeepSeek API Key（必填）
-# 阿里云 TTS 密钥为可选，未配置时自动使用浏览器内置语音
+# 阿里云 TTS、ElevenLabs 为可选，未配置时自动降级
 ```
 
 ## License

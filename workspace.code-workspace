@@ -1,0 +1,17 @@
+{
+  "folders": [
+    {
+      "name": "阿良 AI 对话",
+      "path": "."
+    },
+    {
+      "name": "音乐电台",
+      "path": "../music-radio"
+    },
+    {
+      "name": "番茄输入法",
+      "path": "../tomato-ime"
+    }
+  ],
+  "settings": {}
+}
