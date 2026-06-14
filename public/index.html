@@ -465,8 +465,6 @@ let targetSpd = 0.4;
 let inkTime = 0;
 let inkMood = 'neutral'; // 'neutral' | 'emotional'
 let inkMoodTimer = null;
-let currentTtsMood = 'control'; // 声音情绪: control | emotional | normal | cold_ai
-
 function setInkState(state) {
   inkState = state;
   const p = STATE_PARAMS[state];
@@ -475,12 +473,10 @@ function setInkState(state) {
 
 function setInkMood(mood) {
   inkMood = mood;
-  currentTtsMood = mood === 'emotional' ? 'emotional' : 'control';
   if (inkMoodTimer) clearTimeout(inkMoodTimer);
   if (mood === 'emotional') {
     inkMoodTimer = setTimeout(() => {
       inkMood = 'neutral';
-      currentTtsMood = 'control';
     }, 6000);
   }
 }
@@ -811,12 +807,6 @@ function unlockAudio() {
       src.buffer = buf; src.connect(ctx.destination); src.start(0);
       src.onended = () => ctx.close();
     }
-    if ('speechSynthesis' in window) {
-      speechSynthesis.resume();
-      const warmUp = new SpeechSynthesisUtterance('');
-      warmUp.volume = 0; warmUp.rate = 2;
-      speechSynthesis.speak(warmUp);
-    }
     audioUnlocked = true;
   } catch (e) { console.log('Audio unlock failed:', e); }
 }
@@ -946,10 +936,6 @@ function delayedStartListening(delay = 600) {
 
 function stopSpeaking() {
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
-  if ('speechSynthesis' in window) {
-    speechSynthesis.cancel();
-    setTimeout(() => speechSynthesis.resume(), 50);
-  }
   ttsQueue = []; ttsPlaying = false;
   stopSilenceTimer();
 }
@@ -1213,9 +1199,6 @@ function extractSentences(text) {
 // ==================================================================
 //  TTS 队列
 // ==================================================================
-const TTS_MODE = 'edge';
-const EDGE_TTS_VOICE_EN = 'en-GB-RyanNeural'; // 英文降级语音
-
 // 客户端情绪检测（与服务端 decideContext 保持同步）
 function detectContextType(input) {
   if (!input || typeof input !== 'string') return 'normal';
@@ -1237,87 +1220,28 @@ function detectLang(text) {
 
 async function playNextTTS() {
   if (ttsQueue.length === 0) { ttsPlaying = false; return; }
-  if (ttsPlaying) return; // 防止重复播放：audio.onended 会自行链式调用下一个
+  if (ttsPlaying) return;
   ttsPlaying = true;
   const text = ttsQueue.shift();
 
-  // 三层降级：ElevenLabs → Edge-TTS → 浏览器TTS
-  // (各函数成功时在 onended 中自行调用 playNextTTS，失败时返回 false 由这里降级)
+  // DashScope CosyVoice（观澄克隆音色）
   try {
-    let ok = await playElevenLabsTTS(text);
-    if (!ok) {
-      console.log('ElevenLabs failed, trying Edge-TTS...');
-      ok = await playEdgeTTS(text);
-    }
-    if (!ok) {
-      console.log('Edge-TTS failed, falling back to browser TTS');
-      fallbackBrowserTTS(text);
-    }
-    // ok=true 时 playNextTTS 已由 audio.onended 触发，什么都不用做
+    await playDashScopeTTS(text);
   } catch (e) {
-    console.log('TTS chain error:', e);
-    fallbackBrowserTTS(text);
+    console.log('TTS error:', e);
+    ttsPlaying = false;
+    playNextTTS();
   }
 }
 
-function playEdgeTTS(text) {
-  return new Promise((resolve) => {
+function playDashScopeTTS(text) {
+  return new Promise((resolve, reject) => {
     const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
-    if (!cleanText.trim()) { resolve(false); return; }
-    const isEnglish = detectLang(cleanText) === 'en';
-    const timeout = setTimeout(() => resolve(false), 8000);
-    fetch('/api/edge-tts', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: cleanText, voice: isEnglish ? EDGE_TTS_VOICE_EN : undefined }),
-    })
-    .then(res => { if (!res.ok) throw new Error(); return res.blob(); })
-    .then(async (blob) => {
-      clearTimeout(timeout);
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      currentAudio = audio;
-      try {
-        await audio.play();
-        audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; playNextTTS(); };
-        audio.onerror  = () => { URL.revokeObjectURL(url); currentAudio = null; resolve(false); };
-        resolve(true);
-      } catch (e) { URL.revokeObjectURL(url); currentAudio = null; resolve(false); }
-    })
-    .catch(() => { clearTimeout(timeout); resolve(false); });
-  });
-}
-
-function playAliyunTTS(text) {
-  return new Promise((resolve) => {
-    const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
-    if (cleanText.length > 500) { resolve(false); return; }
-    fetch('/api/tts', {
+    if (!cleanText.trim()) { resolve(); return; }
+    const timeout = setTimeout(() => { resolve(); }, 15000);
+    fetch('/api/dashscope-tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: cleanText }),
-    })
-    .then(res => { if (!res.ok) throw new Error(); return res.blob(); })
-    .then(async (blob) => {
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      currentAudio = audio;
-      try {
-        await audio.play();
-        audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; playNextTTS(); };
-        audio.onerror  = () => { URL.revokeObjectURL(url); currentAudio = null; resolve(false); };
-        resolve(true);
-      } catch (e) { URL.revokeObjectURL(url); currentAudio = null; resolve(false); }
-    })
-    .catch(() => resolve(false));
-  });
-}
-
-function playElevenLabsTTS(text) {
-  return new Promise((resolve) => {
-    if (!text.trim()) { resolve(false); return; }
-    const timeout = setTimeout(() => { resolve(false); }, 15000);
-    fetch('/api/elevenlabs-tts', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, mood: currentTtsMood }),
     })
     .then(res => {
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -1325,84 +1249,25 @@ function playElevenLabsTTS(text) {
     })
     .then(async (blob) => {
       clearTimeout(timeout);
-      if (blob.size < 100) { resolve(false); return; } // 空音频
+      if (blob.size < 100) { resolve(); return; }
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       currentAudio = audio;
-      let resolved = false;
-      audio.onended = () => {
-        if (resolved) return;
-        resolved = true;
-        URL.revokeObjectURL(url);
-        if (currentAudio === audio) currentAudio = null;
-        resolve(true);
-        playNextTTS();
-      };
-      audio.onerror = () => {
-        if (resolved) return;
-        resolved = true;
-        URL.revokeObjectURL(url);
-        if (currentAudio === audio) currentAudio = null;
-        resolve(false);
-        // 不调 playNextTTS()——让外层 playNextTTS 的降级链处理
-      };
+      audio.onended = () => { URL.revokeObjectURL(url); currentAudio = null; playNextTTS(); };
+      audio.onerror = () => { URL.revokeObjectURL(url); currentAudio = null; resolve(); };
       try {
         await audio.play();
-        // play() 成功 → 等 onended
-      } catch (e) {
-        // Chrome autoplay 被拒
-        if (!resolved) { resolved = true; URL.revokeObjectURL(url); currentAudio = null; resolve(false); }
-      }
+        resolve();
+      } catch (e) { URL.revokeObjectURL(url); currentAudio = null; resolve(); }
     })
-    .catch((err) => {
-      clearTimeout(timeout);
-      console.log('ElevenLabs fetch error:', err.message);
-      resolve(false);
-    });
+    .catch(() => { clearTimeout(timeout); resolve(); });
   });
-}
-
-function fallbackBrowserTTS(text) {
-  if (!('speechSynthesis' in window)) { ttsPlaying = false; return; }
-  speechSynthesis.resume();
-  const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
-  const isEnglish = detectLang(cleanText) === 'en';
-  const utter = new SpeechSynthesisUtterance(cleanText);
-  const voices = speechSynthesis.getVoices();
-
-  if (isEnglish) {
-    utter.lang = 'en-GB';
-    utter.rate = 0.95;
-    utter.pitch = 0.9;
-    const enVoice = voices.find(v => v.lang === 'en-GB' && v.name.toLowerCase().includes('male'))
-      || voices.find(v => v.lang.startsWith('en') && v.name.toLowerCase().includes('male'))
-      || voices.find(v => v.lang.startsWith('en'));
-    if (enVoice) utter.voice = enVoice;
-  } else {
-    utter.lang = 'zh-CN';
-    utter.rate = 1.05;
-    utter.pitch = 0.95;
-    const zhVoice = voices.find(v => v.lang.includes('zh') && v.name.toLowerCase().includes('male'))
-      || voices.find(v => v.lang.includes('zh'));
-    if (zhVoice) utter.voice = zhVoice;
-  }
-
-  let ended = false;
-  utter.onend = () => { ended = true; currentAudio = null; playNextTTS(); };
-  utter.onerror = () => {
-    if (ended) return; ended = true; currentAudio = null;
-    setTimeout(() => { if (!speechSynthesis.speaking) playNextTTS(); }, 500);
-  };
-  setTimeout(() => speechSynthesis.speak(utter), 50);
 }
 
 function waitForTTSComplete() {
   return new Promise((resolve) => {
     const check = () => {
       if (!ttsPlaying && ttsQueue.length === 0) {
-        if ('speechSynthesis' in window && speechSynthesis.speaking) {
-          setTimeout(check, 200); return;
-        }
         resolve();
       } else { setTimeout(check, 300); }
     };
@@ -1413,10 +1278,6 @@ function waitForTTSComplete() {
 hangupBtn.addEventListener('click', () => {
   if (callState === 'IDLE') startCall(); else hangup();
 });
-
-if ('speechSynthesis' in window) {
-  speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices();
-}
 
 // ==================================================================
 //  文字聊天逻辑

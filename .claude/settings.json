@@ -11,7 +11,15 @@
       "Bash(git add *)",
       "Bash(git commit -m ' *)",
       "Bash(git push *)",
-      "WebSearch"
+      "WebSearch",
+      "Bash(cd \"c:/Users/ZhuanZ/Documents/New project\" && mkdir -p output_audio && rm -f output_audio/*.wav output_audio/*.mp3)",
+      "WebFetch(domain:help.aliyun.com)",
+      "Bash(python -c ' *)",
+      "Bash(taskkill //F //IM node.exe)",
+      "Bash(taskkill //F //IM python.exe)"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\ZhuanZ\\Documents\\New project\\output_audio"
     ]
   }
 }

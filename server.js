@@ -6,6 +6,7 @@ const https = require('https');
 const WebSocket = require('ws');
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const { computeAliyunTokenExpireAt } = require('./lib/aliyun-token');
 
 const app = express();
@@ -175,51 +176,57 @@ app.post('/api/tts', async (req, res) => {
 });
 
 
-// ===== Edge-TTS 接口（免费微软语音，不需密钥）=====
-const EDGE_TTS_VOICE = process.env.EDGE_TTS_VOICE || 'zh-CN-Yunjian';
-const EDGE_TTS_RATE = process.env.EDGE_TTS_RATE || '-10%';
-const EDGE_TTS_PITCH = process.env.EDGE_TTS_PITCH || '-8Hz';
+// ===== DashScope CosyVoice TTS（观澄声音复刻，阿里云百炼）=====
+const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY;
+const DASHSCOPE_TTS_VOICE = process.env.DASHSCOPE_TTS_VOICE;
+const TTS_SCRIPT = path.join(__dirname, 'scripts', 'tts-synthesize.py');
 
-const EDGE_TTS_VOICE_EN = process.env.EDGE_TTS_VOICE_EN || 'en-GB-RyanNeural';
-const EDGE_TTS_RATE_EN = process.env.EDGE_TTS_RATE_EN || '-5%';
-const EDGE_TTS_PITCH_EN = process.env.EDGE_TTS_PITCH_EN || '-10Hz';
+function callTtsPython(text) {
+  return new Promise((resolve, reject) => {
+    const py = spawn('python', [TTS_SCRIPT, text], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const chunks = [];
+    py.stdout.on('data', c => chunks.push(c));
+    let err = '';
+    py.stderr.on('data', c => err += c.toString());
+    py.on('close', code => {
+      if (code !== 0) {
+        try { const e = JSON.parse(err); return reject(new Error(e.error)); } catch {}
+        return reject(new Error(err || `Python exit ${code}`));
+      }
+      resolve(Buffer.concat(chunks));
+    });
+    py.on('error', reject);
+  });
+}
 
-app.post('/api/edge-tts', async (req, res) => {
-  const { text, voice } = req.body;
+app.post('/api/dashscope-tts', async (req, res) => {
+  const { text } = req.body;
   if (!text || typeof text !== 'string') {
     return res.status(400).json({ error: '请提供 text' });
   }
-
-  const useVoice = voice || EDGE_TTS_VOICE;
-  const isEnglish = useVoice.startsWith('en-');
+  if (!DASHSCOPE_API_KEY) {
+    return res.status(503).json({ error: 'DashScope 未配置' });
+  }
+  if (!DASHSCOPE_TTS_VOICE) {
+    return res.status(503).json({ error: 'DashScope voice_id 未设置' });
+  }
 
   try {
-    const { EdgeTTS } = await import('edge-tts');
-    const tts = new EdgeTTS({
-      voice: useVoice,
-      lang: isEnglish ? 'en-GB' : 'zh-CN',
-      outputFormat: 'audio-24khz-48kbitrate-mono-mp3',
-      pitch: isEnglish ? EDGE_TTS_PITCH_EN : EDGE_TTS_PITCH,
-      rate: isEnglish ? EDGE_TTS_RATE_EN : EDGE_TTS_RATE,
-    });
-
-    const chunks = [];
-    const readable = await tts.tts(text);
-
-    for await (const chunk of readable) {
-      chunks.push(chunk);
-    }
-
-    const audioBuffer = Buffer.concat(chunks);
+    const ttsText = text.length > 1000 ? text.slice(0, 1000) : text;
+    console.log(`DashScope TTS: "${ttsText.slice(0, 40)}..." (${ttsText.length} chars)`);
+    const audioBuffer = await callTtsPython(ttsText);
+    console.log(`DashScope OK: ${audioBuffer.length} bytes`);
     res.set('Content-Type', 'audio/mpeg');
     res.set('Content-Length', audioBuffer.length);
     res.send(audioBuffer);
   } catch (err) {
-    console.error('Edge-TTS error:', err.message);
-    // 失败时返回503让前端回退到浏览器TTS
-    res.status(503).json({ error: 'Edge-TTS 合成失败' });
+    console.error('DashScope TTS error:', err.message);
+    res.status(500).json({ error: 'DashScope 合成失败' });
   }
 });
+
 
 // ===== 获取当前时间段 =====
 function getTimeContext() {
@@ -454,68 +461,6 @@ app.post('/api/confidant/l3', (req, res) => {
   }
 });
 
-// ===== ElevenLabs TTS 接口（英文，语音克隆）=====
-const ELEVENLABS_API_KEY = process.env.ELEVENLABS_API_KEY;
-const ELEVENLABS_VOICE_ID = process.env.ELEVENLABS_VOICE_ID;
-
-// ElevenLabs 情绪→声音参数映射
-const MOOD_VOICE_SETTINGS = {
-  control:   { stability: 0.75, similarity_boost: 0.55 },
-  emotional: { stability: 0.25, similarity_boost: 0.85 },
-  cold_ai:   { stability: 0.9,  similarity_boost: 0.4  },
-  normal:    { stability: 0.5,  similarity_boost: 0.7  },
-};
-
-app.post('/api/elevenlabs-tts', async (req, res) => {
-  const { text, mood } = req.body;
-  if (!text || typeof text !== 'string') {
-    return res.status(400).json({ error: '请提供 text' });
-  }
-  if (!ELEVENLABS_API_KEY) {
-    return res.status(503).json({ error: 'ElevenLabs 未配置' });
-  }
-  if (!ELEVENLABS_VOICE_ID) {
-    return res.status(503).json({ error: 'ElevenLabs voice_id 未设置，请先在 ElevenLabs 克隆声音' });
-  }
-
-  const voiceSettings = MOOD_VOICE_SETTINGS[mood] || MOOD_VOICE_SETTINGS.control;
-
-  try {
-    const ttsText = text.length > 5000 ? text.slice(0, 5000) : text;
-    console.log(`ElevenLabs TTS [${mood || 'control'}]: "${ttsText.slice(0, 50)}..." (${ttsText.length} chars)`);
-
-    const response = await fetch(
-      `https://api.elevenlabs.io/v1/text-to-speech/${ELEVENLABS_VOICE_ID}`,
-      {
-        method: 'POST',
-        headers: {
-          'xi-api-key': ELEVENLABS_API_KEY,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: ttsText,
-          model_id: 'eleven_multilingual_v2',
-          voice_settings: voiceSettings,
-        }),
-      }
-    );
-
-    if (!response.ok) {
-      const errText = await response.text();
-      console.log('ElevenLabs error:', response.status, errText);
-      return res.status(502).json({ error: 'ElevenLabs: ' + response.status + ' ' + errText.slice(0, 200) });
-    }
-
-    const audioBuffer = Buffer.from(await response.arrayBuffer());
-    console.log(`ElevenLabs OK: ${audioBuffer.length} bytes`);
-    res.set('Content-Type', 'audio/mpeg');
-    res.set('Content-Length', audioBuffer.length);
-    res.send(audioBuffer);
-  } catch (err) {
-    console.error('ElevenLabs TTS error:', err.message);
-    res.status(500).json({ error: 'ElevenLabs 合成失败' });
-  }
-});
 
 // ===== Chat 接口 =====
 app.post('/api/chat', async (req, res) => {
@@ -580,17 +525,12 @@ const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`观澄已就位: http://localhost:${PORT}`);
   const ttsStatus = [];
-  if (ALIYUN_ACCESS_KEY_ID && ALIYUN_ACCESS_KEY_SECRET && ALIYUN_APPKEY) {
-    ttsStatus.push('阿里云(aicheng)');
+  if (DASHSCOPE_API_KEY && DASHSCOPE_TTS_VOICE) {
+    ttsStatus.push(`DashScope CosyVoice(克隆音色 ${DASHSCOPE_TTS_VOICE.slice(0, 12)}...)`);
+  } else if (DASHSCOPE_API_KEY) {
+    ttsStatus.push('DashScope(需设置 VOICE_ID)');
   } else {
-    ttsStatus.push(`中文: Edge-TTS(${EDGE_TTS_VOICE} ${EDGE_TTS_RATE} ${EDGE_TTS_PITCH})`);
-  }
-  if (ELEVENLABS_API_KEY && ELEVENLABS_VOICE_ID) {
-    ttsStatus.push('英文: ElevenLabs(克隆) → Edge-TTS降级');
-  } else if (ELEVENLABS_API_KEY) {
-    ttsStatus.push('英文: ElevenLabs(需设置 VOICE_ID) → Edge-TTS降级');
-  } else {
-    ttsStatus.push(`英文: Edge-TTS(${EDGE_TTS_VOICE_EN}) → 浏览器降级`);
+    ttsStatus.push('浏览器 TTS');
   }
   console.log('TTS: ' + ttsStatus.join(' | '));
 });
