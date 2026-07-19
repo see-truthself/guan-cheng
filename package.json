@@ -2,11 +2,13 @@
   "name": "guancheng-agent",
   "version": "0.1.0",
   "description": "观澄 — 宣纸上的智能交互体",
-  "main": "server.js",
+  "main": "desktop/main.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node server.js",
-    "smoke": "node scripts/smoke-test.js"
+    "smoke": "node scripts/smoke-test.js",
+    "desktop": "electron .",
+    "dist": "electron-builder --win nsis"
   },
   "keywords": [
     "ai",
@@ -24,6 +26,30 @@
     "ws": "^8.20.0"
   },
   "devDependencies": {
+    "electron": "^28.3.3",
+    "electron-builder": "^26.0.12",
     "prettier": "^3.8.3"
+  },
+  "build": {
+    "appId": "com.guancheng.desktop",
+    "productName": "观澄",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "desktop/**/*",
+      "public/**/*",
+      "data/**/*",
+      "lib/**/*",
+      "scripts/**/*",
+      "server.js",
+      "package.json"
+    ],
+    "asar": false,
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
   }
 }

@@ -20,27 +20,26 @@ npm.cmd start
 ## 当前能力
 
 - 文字聊天：SSE 流式响应，打字机式输出。
-- 语音通话：Web Speech API 语音识别，状态机驱动听、想、说。
+- 语音通话：StepFun ASR 语音识别（MediaRecorder → 云端识别），状态机驱动听、想、说。
 - 流式播报：按句切分响应，边生成边排队 TTS。
-- 多级 TTS：ElevenLabs、Edge TTS、阿里云 NLS、浏览器 speechSynthesis 降级。
-- 三层记忆：`data/confidant.json` 中的 L1 画像、L2 经历、L3 近期状态。
-- 墨迹 UI：Canvas 墨球随通话状态和情绪轻微变化。
+- TTS：DashScope CosyVoice 声音复刻（阿里云百炼）。
+- 记忆：localStorage 本地持久化（关浏览器全忘），持久化待实现。
+- 墨迹 UI：Canvas 墨球随通话状态轻微变化。
 
 ## 架构
 
 ```text
-public/index.html
-  ├─ call mode: Web Speech API -> /api/chat SSE -> TTS queue
+public/index.html（宣纸水墨 UI）
+  ├─ call mode: MediaRecorder -> /api/asr -> /api/chat SSE -> TTS queue
   ├─ chat mode: textarea -> /api/chat SSE
   └─ ink canvas: IDLE / LISTENING / PROCESSING / SPEAKING
 
-server.js
-  ├─ DeepSeek OpenAI-compatible chat stream
-  ├─ /api/confidant
-  ├─ /api/confidant/l3
-  ├─ /api/edge-tts
-  ├─ /api/tts
-  └─ /api/elevenlabs-tts
+server.js（217 行）
+  ├─ StepFun 云端 LLM（step-1o-turbo-vision）
+  ├─ /api/chat，SSE 流式对话
+  ├─ /api/asr，StepFun 语音识别
+  ├─ /api/dashscope-tts，DashScope CosyVoice
+  └─ /api/health，健康检查
 ```
 
 ## 验证
@@ -52,17 +51,28 @@ npm.cmd run smoke
 烟测会检查：
 
 - `package.json` 身份是否为观澄。
-- `data/confidant.json` 三层记忆结构是否存在。
-- `server.js` 语法是否可被 Node 解析。
-- 阿里云 token 过期时间计算是否按毫秒正确缓存。
+- 核心档案格式是否正确。
+- `server.js` 和前端脚本组合语法是否可被 Node 解析。
+- TTS 队列不会在音频刚开始播放时提前释放。
+- `/api/chat` 输入净化和 L3 记忆条目净化。
 
 ## 环境变量
 
 ```bash
-cp .env.example .env
-# 填入 DeepSeek API Key（必填）
-# 阿里云 TTS、ElevenLabs 为可选，未配置时自动降级
+cp .env.example .env.local
+# StepFun 云端 LLM + ASR（默认）
+# DashScope TTS 为可选，未配置时跳过语音输出
 ```
+
+`.env.local` 已 gitignore，不要提交密钥。
+
+## 桌面应用
+
+```bash
+npm run desktop  # 以 Windows 桌面窗口启动观澄
+```
+
+Electron 桌面端壳子已搭好，当前可用浏览器版（http://localhost:3000）。Electron 39 与 Node 22 兼容问题待解决。
 
 ## License
 

@@ -2,15 +2,17 @@
 import os, sys, json
 from pathlib import Path
 
-# 从 .env 加载配置
+# 从 .env 和 .env.local 加载配置（后者覆盖前者）
 env = {}
-env_file = Path(__file__).resolve().parent.parent / ".env"
-if env_file.exists():
-    for line in env_file.read_text(encoding="utf-8").split("\n"):
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, _, val = line.partition("=")
-            env[key.strip()] = val.strip()
+root = Path(__file__).resolve().parent.parent
+for env_name in [".env", ".env.local"]:
+    env_file = root / env_name
+    if env_file.exists():
+        for line in env_file.read_text(encoding="utf-8").split("\n"):
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, _, val = line.partition("=")
+                env[key.strip()] = val.strip()
 
 api_key = env.get("DASHSCOPE_API_KEY", "")
 voice_id = env.get("DASHSCOPE_TTS_VOICE", "")
@@ -30,6 +32,16 @@ if not text:
     print(json.dumps({"ok": False, "error": "empty text"}))
     sys.exit(1)
 
+# 过滤太短/纯标点的文本
+clean = text.strip().strip('。！？；…、，,.:;!?\'"\\-— \n\r\t')
+if len(clean) < 2:
+    # 太短不合成，输出空（Node 侧会跳过）
+    sys.stdout.buffer.write(b'')
+    sys.exit(0)
+
 synth = SpeechSynthesizer(model=model, voice=voice_id, speech_rate=rate)
 audio = synth.call(text[:1000])
+if audio is None:
+    print(json.dumps({"ok": False, "error": "TTS returned no audio"}), file=sys.stderr)
+    sys.exit(1)
 sys.stdout.buffer.write(audio)

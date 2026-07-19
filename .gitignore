@@ -5,6 +5,10 @@ node_modules/
 # Claude Code 本地缓存
 .claude/.claude/
 .claude/settings.local.json
+.claude/memory/
+
+# Codex 本地配置
+.codex/
 
 # 临时笔记和抓取内容
 data/claude_code_notes.txt
@@ -13,11 +17,21 @@ data/ganhuo_extracted.txt
 data/wechat_article.txt
 data/wechat_page.html
 
-# 提示词草稿
-public/prompt-v3.md
+# 旧版备份文件
+server.js.backup
+server.js.clean
+server.js.509-old
+server.js.old-*
+server.min.js
+public/call-dialog-preview.html.bak
+.env.backup
 
 # Playwright 测试产物
 .playwright-cli/
 
 # TTS 测试音频
 output_audio/
+
+# 废弃试验脚本
+test-rag.js
+test_minimal.js
