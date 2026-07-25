@@ -1,87 +1,109 @@
 /**
- * tools/browser.js — Playwright 浏览器工具
+ * tools/browser.js — 浏览器/网页工具
  *
- * 用系统已安装的 Chrome，不依赖 Playwright 下载。
+ * 用 fetch 直接请求，不启动浏览器（Google/DuckDuckGo 都拦截 headless）。
+ * 天气用 wttr.in（免费，无需 key）。
  */
 
-import { chromium } from 'playwright';
-
-const CHROME_PATH = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-
-let browser = null;
-let context = null;
-let page = null;
-
-async function getBrowser() {
-  if (!browser) {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: CHROME_PATH,
-      args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu'],
-    });
-    context = await browser.newContext({
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    });
-    page = await context.newPage();
+// ── 天气查询（wttr.in，无需 key）──
+async function fetchWeather(city) {
+  const res = await fetch(`https://wttr.in/${encodeURIComponent(city)}?format=%l:+%c+%t+%h+%w+%p\n&lang=zh`);
+  const text = await res.text();
+  if (text.includes('Sorry') || text.includes('404')) {
+    return null;
   }
-  return { browser, context, page };
+  return text.trim();
+}
+
+// ── 网页内容抓取（fetch + 简单提取）──
+async function fetchPage(url) {
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    },
+  });
+  const html = await res.text();
+
+  // 提取正文（去掉 script/style/nav）
+  const text = html
+    .replace(/<script[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?<\/style>/gi, '')
+    .replace(/<nav[\s\S]*?<\/nav>/gi, '')
+    .replace(/<header[\s\S]*?<\/header>/gi, '')
+    .replace(/<footer[\s\S]*?<\/footer>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 3000);
+
+  return text || '(页面无文字内容)';
 }
 
 /**
- * 执行浏览器任务
- * @param {string} task - 任务描述（如"搜索 xxx"、"打开 xxx 页面"）
- * @returns {{ result: string, url?: string, title?: string }}
+ * 执行任务
+ * @param {string} task - 任务描述
  */
 export async function browserTask(task) {
-  const { page: pg } = await getBrowser();
   const result = { result: '', url: '', title: '' };
+  const lower = task.toLowerCase();
 
   try {
-    const lower = task.toLowerCase();
+    // 天气查询
+    if (lower.includes('天气') || lower.includes('weather')) {
+      const city = task.replace(/天气|weather|查询|查一下|明天|今天/gi, '').trim() || '北京';
+      const weather = await fetchWeather(city);
+      if (weather) {
+        result.result = weather;
+        result.url = `https://wttr.in/${encodeURIComponent(city)}`;
+        return result;
+      }
+    }
 
-    // 搜索任务
-    if (lower.includes('搜索') || lower.includes('search')) {
-      const query = task.replace(/搜索|search/gi, '').trim();
-      await pg.goto(`https://www.google.com/search?q=${encodeURIComponent(query)}`);
-      result.url = pg.url();
-      result.title = await pg.title();
-
-      // 提取搜索结果标题和链接
-      const items = await pg.evaluate(() => {
-        const results = [];
-        document.querySelectorAll('div.g').forEach(el => {
-          const titleEl = el.querySelector('h3');
-          const linkEl = el.querySelector('a');
-          if (titleEl && linkEl) {
-            results.push(`${titleEl.textContent}\n  ${linkEl.href}`);
-          }
-        });
-        return results.slice(0, 5).join('\n');
-      });
-      result.result = items || '未找到搜索结果';
+    // 直接打开 URL
+    if (task.startsWith('http')) {
+      result.url = task;
+      result.result = await fetchPage(task);
       return result;
     }
 
-    // 打开页面并抓取内容
-    await pg.goto(task.startsWith('http') ? task : `https://www.google.com/search?q=${encodeURIComponent(task)}`);
-    result.url = pg.url();
-    result.title = await pg.title();
+    // 搜索 fallback：用 fetch 直接抓搜索结果页面
+    // 先用 DuckDuckGo lite（轻量版，不太会拦截）
+    const query = encodeURIComponent(task.replace(/搜索|search|帮我|查一下|查询/gi, '').trim());
+    const searchUrl = `https://lite.duckduckgo.com/lite/?q=${query}`;
+    result.url = searchUrl;
 
-    // 提取页面正文内容
-    const content = await pg.evaluate(() => {
-      const el = document.querySelector('article, main, .content, body');
-      if (!el) return '';
-      return el.innerText.slice(0, 2000);
+    const searchRes = await fetch(searchUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+        'Accept': 'text/html',
+      },
     });
-    result.result = content || '(页面无文字内容)';
+    const html = await searchRes.text();
+
+    // 提取搜索结果
+    const results = [];
+    const regex = /<a[^>]+class="result-link"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+    let match;
+    while ((match = regex.exec(html)) && results.length < 5) {
+      const title = match[2].replace(/<[^>]+>/g, '').trim();
+      const link = match[1];
+      if (title) results.push(`${title}\n  ${link}`);
+    }
+
+    if (results.length > 0) {
+      result.result = results.join('\n');
+    } else {
+      result.result = `搜索完成，但未提取到结果。原始页面：${searchUrl}`;
+    }
     return result;
   } catch (err) {
-    result.result = `浏览器任务失败: ${err.message}`;
+    result.result = `网页任务失败: ${err.message}`;
     return result;
   }
 }
 
 export async function closeBrowser() {
-  if (context) { await context.close(); context = null; page = null; }
-  if (browser) { await browser.close(); browser = null; }
+  // 不再需要关闭浏览器
 }
