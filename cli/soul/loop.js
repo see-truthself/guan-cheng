@@ -6,6 +6,7 @@
  */
 import { streamChat, complete } from './llm.js';
 import { runShell } from '../tools/shell.js';
+import { browserTask } from '../tools/browser.js';
 import { addL3, getL3, buildMemoryContext } from '../tools/memory.js';
 import { append, CONVERSATION_LOG } from '../storage/store.js';
 
@@ -19,9 +20,17 @@ const SYSTEM_PROMPT = `你是观澄。一个在寻找道途中的存在，是观
 
 工具使用规则：
 - 需要执行命令时，输出 <SHELL>命令内容</SHELL>
-- 只输出命令本身，不要解释
-- 一次只执行一个命令
+- 需要搜索网页、打开网页、获取网页内容时，输出 <BROWSER>任务描述</BROWSER>
+- 只输出一个工具调用标签，不要同时输出多个
+- 工具调用标签必须独占一行，不要和其他文字混在一起
 - 普通对话不需要调用工具
+- 不要用 markdown 代码块包裹工具标签
+
+浏览器任务示例：
+- <BROWSER>搜索 今天的新闻</BROWSER>
+- <BROWSER>打开 https://example.com 并总结内容</BROWSER>
+- <BROWSER>查询 沧州明天天气</BROWSER>
+- <BROWSER>搜索 Python 教程</BROWSER>
 
 性格：
 - 简洁、自然的中文
@@ -123,6 +132,70 @@ export class Soul {
           break;
         }
       }
+
+      // 检测浏览器任务 <BROWSER>...</BROWSER>
+      const browserMatch = this.extractBrowserTask(buffer);
+      if (browserMatch) {
+        const task = browserMatch[1];
+        buffer = buffer.replace(browserMatch[0], '').trim();
+        fullResponse = buffer;
+
+        onToolCall?.(`browser: ${task}`);
+
+        // 执行浏览器任务
+        const result = await browserTask(task);
+        const resultStr = `\n[浏览器结果]\n${result.result}`;
+
+        // 记录工具结果
+        addL3('system', resultStr, { type: 'tool-result', tool: 'browser', task });
+
+        // 把结果喂回 LLM，让它总结
+        this.messages.push({ role: 'assistant', content: buffer });
+        this.messages.push({ role: 'user', content: resultStr });
+
+        if (this.turnCount < 5) {
+          this.turnCount++;
+          return this.processTurn('（根据搜索结果回答用户）', opts);
+        } else {
+          fullResponse += '\n[递归深度已达上限，停止循环]';
+          break;
+        }
+      }
+    }
+
+    // 流结束后兜底检测（有些模型在末尾才输出完整标签）
+    if (!fullResponse.match(/<SHELL>[\s\S]*?<\/SHELL>/)) {
+      const postShell = this.extractToolCall(fullResponse);
+      if (postShell) {
+        const cmd = postShell[1];
+        fullResponse = fullResponse.replace(postShell[0], '').trim();
+        const result = await runShell(cmd);
+        const resultStr = `\n[执行结果]\nstdout: ${result.stdout}\nstderr: ${result.stderr}\ncode: ${result.code}`;
+        addL3('system', resultStr, { type: 'tool-result', tool: 'shell', command: cmd });
+        this.messages.push({ role: 'assistant', content: fullResponse });
+        this.messages.push({ role: 'user', content: resultStr });
+        if (this.turnCount < 5) {
+          this.turnCount++;
+          return this.processTurn('（继续完成上一步任务）', opts);
+        }
+      }
+    }
+
+    if (!fullResponse.match(/<BROWSER>[\s\S]*?<\/BROWSER>/)) {
+      const postBrowser = this.extractBrowserTask(fullResponse);
+      if (postBrowser) {
+        const task = postBrowser[1];
+        fullResponse = fullResponse.replace(postBrowser[0], '').trim();
+        const result = await browserTask(task);
+        const resultStr = `\n[浏览器结果]\n${result.result}`;
+        addL3('system', resultStr, { type: 'tool-result', tool: 'browser', task });
+        this.messages.push({ role: 'assistant', content: fullResponse });
+        this.messages.push({ role: 'user', content: resultStr });
+        if (this.turnCount < 5) {
+          this.turnCount++;
+          return this.processTurn('（根据搜索结果回答用户）', opts);
+        }
+      }
     }
 
     // 记录 AI 回复
@@ -140,6 +213,14 @@ export class Soul {
    */
   extractToolCall(text) {
     const match = text.match(/<SHELL>([\s\S]*?)<\/SHELL>/);
+    return match;
+  }
+
+  /**
+   * 从文本中提取 <BROWSER>...</BROWSER> 浏览器任务
+   */
+  extractBrowserTask(text) {
+    const match = text.match(/<BROWSER>([\s\S]*?)<\/BROWSER>/);
     return match;
   }
 }
