@@ -29,53 +29,105 @@
 │   └── MCP（第四周接入）
 │
 └── 记忆（经验）
-    ├── L1/L2/L3 三层（已有 v5.1）
-    └── JSONL 持久化（第二周建）
+    ├── L1 用户画像（不变的东西）
+    ├── L2 经验教训（从项目中沉淀的智慧）
+    └── L3 对话历史（后续接向量检索）
+        └── JSONL 持久化
 ```
 
 **范式选择**：AgentGPT / AutoGPT 的单智能体自主循环。不是多智能体协作，不是角色扮演式对话。
-**当前阶段**：v6.0 前身——先搞通单智能体，再谈平台。
+**当前阶段**：CLI 版已通，终端生命体 UI 已搭，下一步完善 Loop + MCP。
 
 ---
 
-## 架构（v6.0 前身 · 单智能体自主循环）
+## 核心原则（7/19 蒸馏）
 
-**核心范式**：ReAct（Reasoning + Acting）+ Self-Reflection
-**方向决策（7/17）**：单智能体自主循环，不做多智能体，不做 LangGraph。
+1. **先跑通，再完善** — 砍掉一切非必要功能，核心链路通了再加
+2. **Prompt 极简** — 只写行为规则，灵魂来自 confidant.json 数据
+3. **云端优先** — StepFun 全链路（LLM + ASR），不再依赖本地 Ollama
+4. **不堆代码** — server.js 从 509 行精简到 217 行，能删就删
+5. **不主动提交 git** — 除非观澄明确要求
+
+---
+
+## 今日工作（2026-07-21）
+
+### 一句话
+
+从浏览器迁移到 CLI，搭好「终端生命体」骨架 + 三层记忆系统 + 全局命令。
+
+### 三个核心动作
+
+**1. CLI 骨架搭通（cli/ 目录）**
+- `guan-cheng` 全局命令（npm link）
+- REPL 入口（readline）+ 流式对话
+- 任意终端输入 `guan-cheng` 即可启动
+
+**2. 终端生命体 UI**
+- 气泡壳精灵（Context Bubble）— Unicode 纯字符画，所有终端兼容
+- 五种眼睛状态：`(- -)` 休眠 / `(• •)` 思考 / `(⌒ ⌒)` 说话 / `(◎ ◎)` 倾听 / `(✦ ✦)` 行动
+- 状态文字：🌿 澄息中 / 🌊 观照中 / ✍️ 落笔 / 🪨 行于外 / 🍂 墨迹散了
+- 临时状态（ANSI 转义码）：思考时显示，完成后自动消失
+- 参考架构：Whale CLI（Soul + Toolset）+ Ackem（记忆引擎 + 情绪引擎 + 时间感知）
+- 图片层：Kitty graphics protocol 支持 + PNG 生成（pngjs），等用户提供源图
+
+**3. 三层记忆系统（L1/L2/L3）**
+- L1 用户画像：`l1-profile.json`（名字、偏好、目标）
+- L2 经验教训：`l2-wisdom.jsonl`（lesson/wisdom/pattern/decision 分类）
+- L3 对话历史：`l3-history.jsonl`（时间戳 + 角色 + 内容，后续接向量检索）
+- 启动时自动加载最近 50 条历史，注入 system prompt
+- 内置命令：`/l2add` 添加经验 / `/l1edit` 编辑画像 / `/memory` 查看摘要
+
+### 技术栈
+
+- **运行时**：Node.js + ES Modules
+- **模型**：StepFun 云端（step-1o-turbo-vision）
+- **LLM 客户端**：OpenAI SDK（兼容 StepFun）
+- **持久化**：JSONL（对话 + 记忆）
+- **终端 UI**：chalk（颜色）+ readline（REPL）+ ANSI（状态切换）
+- **图片生成**：pngjs（纯 JS，无 native 依赖）
+- **全局命令**：npm link（`guan-cheng`）
+
+---
+
+## 当前架构（CLI v0.1.0）
 
 ```
-用户给一个目标
-     │
-     ▼
-┌─────────────────────────┐
-│    单智能体 Agent       │
-│  ┌───────────────────┐  │
-│  │ Think ←───────────┘   ← 分析现状、判断下一步
-│  └────────┬──────────┘
-│           ▼
-│  ┌───────────────────┐
-│  │ Plan               │      ← 目标拆解为步骤列表
-│  └────────┬──────────┘
-│           ▼
-│  ┌───────────────────┐
-│  │ Act                │      ← 调工具、执行步骤
-│  └────────┬──────────┘
-│           ▼
-│  ┌───────────────────┐
-│  │ Reflect            │      ← 自我评估：完成了吗？偏差了吗？
-│  └────────┬──────────┘
-│           │
-│           └──────────── 循环，直到 COMPLETE / NEED_HUMAN
-└─────────────────────────┘
+cli/
+├── cli.js                  # REPL 入口（终端生命体 UI）
+├── soul/
+│   ├── llm.js              # StepFun 客户端（流式/非流式）
+│   └── loop.js             # ReAct 循环（processTurn + <SHELL>工具调用）
+├── tools/
+│   ├── memory.js           # L1/L2/L3 三层记忆读写 + 上下文组装
+│   ├── shell.js            # 命令执行（exec）
+│   ├── terminal-image.js   # 终端图片显示（Kitty 协议）
+│   └── sprite-renderer.js  # Unicode/ASCII 精灵渲染
+├── storage/
+│   └── store.js            # JSONL 追加/读取
+├── identity/
+│   └── confidant.json      # 灵魂数据
+├── data/                   # 运行时生成（JSONL 文件）
+├── assets/                 # 精灵 PNG（sprite.png + states/）
+└── scripts/
+    └── generate-sprites.js # 代码生成精灵 PNG
 ```
 
-**终止信号**：
-- `COMPLETE: <结果>` — 目标达成
-- `NEED_HUMAN: <原因>` — 需要人工介入
-- `ERROR: <原因>` — 执行失败且无法恢复
+### 数据流
 
-v5.1 的 L1/L2/L3 记忆 + confidant.json 保留作为 agent 身份基础。
-v5.1 的多面孔架构（emotional/writing/thinking）暂停，先搞通 ReAct 自主循环。
+```
+用户输入 guan-cheng
+  → cli.js（终端生命体 UI）
+    → Soul 构造函数
+      → loadHistory() — 读取 l3-history.jsonl 恢复上下文
+      → buildSystemPrompt() — 注入 L1 + L2 + L3
+    → REPL 循环
+      → processTurn(userInput)
+        → 流式 LLM（StepFun）
+        → 检测 <SHELL> 工具调用 → runShell → 结果喂回 LLM
+        → 写入 L3 + conversations.jsonl
+      → 终端流式输出 + 状态切换（ANSI）
+```
 
 ---
 
@@ -93,58 +145,10 @@ V3      — 口语搭档定位，prompt 精简（2026-06-28）
 V4      — Ollama 本地模型，confidant 重构（2026-06-28）
 V5      — 多模式架构：核心 + 模式分离（2026-06-29）
 V5.1    — 动态人格组合 + 6 bug 修复 + 模型切换 qwen2.5:3b（2026-07-13）
-V5.2    — System prompt 极简 + DeepSeek → Ollama + 阿里云 NLS → DashScope（2026-07-17）
-V5.3    — StepFun 云端 LLM + StepFun ASR + server.js 精简到 217 行（2026-07-19）
+V5.2    — System prompt 极简 + 语音链路统一为 StepFun + DashScope（2026-07-17）
+V5.3    — StepFun 云端 LLM + ASR + server.js 精简到 217 行（2026-07-19）
+CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）← 当前
 ```
-
-版本存档位置：`C:\Users\ZhuanZ\Desktop\观澄-版本存档/`
-
----
-
-## 当前状态（2026-07-19）
-
-### ✅ 今日完成
-
-- **LLM 切换** — Ollama 本地 → StepFun 云端（step-1o-turbo-vision），不再依赖本地模型
-- **ASR 上线** — 浏览器 Web Speech API → StepFun stepaudio-2.5-asr-stream（MediaRecorder 录音 → base64 → /api/asr）
-- **server.js 精简** — 从 509 行 → 217 行，砍掉 RAG/情绪/L1-L2 检索/阿里云 NLS/多接口
-- **system prompt 数据化** — 人设从代码硬编码 → confidant.json 数据驱动
-- **Electron 桌面端** — 壳子搭好，Electron 39 安装问题待解决（可用浏览器版 http://localhost:3000）
-- **TTS Python 路径修复** — 指向 Python 3.12（有 dashscope），避开 hermes venv
-- **代码清理** — 删除 7 个僵尸文件（.backup/.clean/.509-old/.old-*/server-rag/test-rag/test_minimal）
-
-### 当前架构（v5.3）
-
-```
-观澄（单智能体）
-├── 大脑   ✅ StepFun step-1o-turbo-vision（云端）
-├── 耳朵   ✅ StepFun stepaudio-2.5-asr-stream（云端）
-├── 嘴巴   ✅ DashScope CosyVoice（声音复刻）
-├── 记忆   ⚠️ localStorage（关浏览器全忘，待持久化）
-├── 前端   ✅ 宣纸水墨 UI + 通话模式 + 文字聊天
-└── 后端   ✅ server.js 217 行（/api/chat + /api/asr + /api/dashscope-tts + /api/health）
-```
-
-### 🚧 已知短板
-
-- [ ] P0：没有持久化记忆（关浏览器全忘）
-- [ ] P0：Electron 桌面端启动问题（Node 22 + Electron 39 兼容）
-- [ ] P1：中文对话"说东答西"（缺记忆上下文）
-- [ ] P1：RAG 语料库暂时移除，以后需要再加
-- [ ] P2：情绪系统暂时移除，以后需要再加
-
----
-
-## 技术栈
-
-- **运行时**：Node.js + Express 5
-- **模型**：StepFun 云端（step-1o-turbo-vision）
-- **语音输入**：StepFun stepaudio-2.5-asr-stream（MediaRecorder → base64 → 后端转发）
-- **语音输出**：DashScope CosyVoice（Python 3.12 + dashscope SDK）
-- **推送**：SSE
-- **前端**：单 HTML + 模块化 JS（无构建工具）
-- **桌面**：Electron（待解决兼容问题）
-- **未来**：ACP/A2A 多 Agent 通信（待定）
 
 ---
 
@@ -157,9 +161,28 @@ V5.3    — StepFun 云端 LLM + StepFun ASR + server.js 精简到 217 行（202
 5. **云端优先** — StepFun 全链路（LLM + ASR），不再依赖本地 Ollama
 6. **单智能体** — 先搞通 ReAct 自主循环，不做多智能体，不做 LangGraph
 7. **先跑通再完善** — 砍掉 RAG/情绪/多接口，核心链路通了再加
+8. **版本管理交给 git** — 不手动拷贝 .backup/.old-* 文件
+9. **CLI 先行** — 浏览器是壳，CLI 是家。先把交互跑通，UI 之后挂上去
+10. **终端生命体** — 不是 Logo，是一个住在终端里的小生命（ASCII → Unicode → PNG → Live）
 
 ---
 
-> 最后更新：2026-07-19
-> 状态：v5.3 核心链路已通（LLM + ASR + TTS），待修 Electron + 记忆持久化
+## 待办
+
+### 当前 Sprint
+- [ ] 完善 ReAct Loop（goal/turn/time/proactive 四种模式）
+- [ ] 向量检索接入 L3（nomic-embed-text → NumPy 余弦相似度）
+- [ ] 情绪引擎（状态衰减 + 触发阈值）
+- [ ] MCP 接入（Phase 2）
+- [ ] Web UI 挂回 CLI 内核
+
+### 设计待办
+- [ ] 提供高质量精灵 PNG（64×64，8色调色板）
+- [ ] 状态动画帧（idle/thinking/tool/success/error 各 32×32）
+- [ ] Kitty/iTerm2 图片协议完善（当前降级到 Unicode）
+
+---
+
+> 最后更新：2026-07-21
+> 状态：CLI v0.1.0 已通，终端生命体 UI 已搭，三层记忆已通
 > 维护者：观澄 + Claude

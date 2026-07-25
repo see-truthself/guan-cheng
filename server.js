@@ -38,10 +38,14 @@ const STEPFUN_ASR_MODEL = process.env.STEPFUN_ASR_MODEL || 'stepaudio-2.5-asr-st
 // TTS 用 Python 3.12（有 dashscope），避开 hermes venv
 const TTS_PYTHON = process.env.PYTHON_PATH || 'C:\\Users\\ZhuanZ\\AppData\\Local\\Programs\\Python\\Python312\\python.exe';
 
+const memory = require('./lib/memory/index.js');
+const DATA_DIR = path.join(__dirname, 'data');
+
 // ===== System Prompt（极简版）=====
 function buildSystemPrompt() {
   const core = confidant?.core || {};
   const l3 = confidant?.layers?.l3_essence?.content || '';
+  const memCtx = memory.buildMemoryContext(DATA_DIR, 10);
 
   return `${core.essence || '观澄是一个存在。'}
 
@@ -49,7 +53,13 @@ ${core.nature || ''}
 
 ${l3 ? '【分寸红线】\n' + l3 : ''}
 
-用简洁、自然的中文说话。像朋友聊天，不像客服。`;
+${memCtx ? memCtx + '\n\n' : ''}用简洁、自然的中文说话。像朋友聊天，不像客服。
+
+【输出纪律】
+- 不要自我重复、不要循环、不要输出无意义音节（如 up、嗯、啊 的无限重复）
+- 不要解释自己的思考过程，直接说人话
+- 不要输出工具调用标记（如 <SHELL>）
+- 一句话说完就说下一句，不要反复确认`;
 }
 
 // ===== /api/asr（StepFun ASR — 前端发 base64 JSON）=====
@@ -110,6 +120,14 @@ app.post('/api/chat', async (req, res) => {
     const systemMessage = { role: 'system', content: buildSystemPrompt() };
     const chatMessages = [systemMessage, ...messages.slice(-20)];
 
+    // 持久化用户最后一条消息到 L3
+    const lastUser = [...messages].reverse().find(m => m.role === 'user');
+    if (lastUser?.content) {
+      try { memory.addL3(DATA_DIR, 'user', lastUser.content); }
+      catch (e) { console.error('L3 写入失败(user):', e.message); }
+    }
+
+    let fullResponse = '';
     const stream = await client.chat.completions.create({
       model: process.env.OPENAI_MODEL || process.env.OLLAMA_MODEL || 'qwen2.5:3b',
       messages: chatMessages,
@@ -121,8 +139,15 @@ app.post('/api/chat', async (req, res) => {
     for await (const chunk of stream) {
       const content = chunk.choices[0]?.delta?.content || '';
       if (content) {
+        fullResponse += content;
         res.write(`data: ${JSON.stringify({ type: 'text', content })}\n\n`);
       }
+    }
+
+    // 持久化助手回复到 L3
+    if (fullResponse) {
+      try { memory.addL3(DATA_DIR, 'assistant', fullResponse); }
+      catch (e) { console.error('L3 写入失败(assistant):', e.message); }
     }
 
     res.write('data: [DONE]\n\n');
@@ -190,6 +215,41 @@ app.post('/api/dashscope-tts', async (req, res) => {
 // ===== 健康检查 =====
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', name: confidant?.name || '观澄' });
+});
+
+// ===== 知己档案（前端加载用）=====
+app.get('/api/confidant', (req, res) => {
+  if (!confidant) return res.status(404).json({ error: '未配置' });
+  res.json(confidant);
+});
+
+// ===== 情绪分析（简化版 — TODO: 接入真实情绪引擎）=====
+app.post('/api/mood', (req, res) => {
+  // TODO: 根据用户输入 + AI 回复做情绪分析，替换硬编码返回值
+  res.json({ type: '平静', score: 50, rate: 0.95, volume: 55 });
+});
+
+// ===== L3 提取（简化版 — TODO: 接入真实摘要模型）=====
+app.post('/api/l3/extract', (req, res) => {
+  // TODO: 对一轮对话做高质摘要，返回 should_save + entry
+  res.json({ should_save: false });
+});
+
+// ===== L3 写入（简化版 — TODO: 接真实提取结果）=====
+app.post('/api/confidant/l3', (req, res) => {
+  // TODO: 接收 /api/l3/extract 的 entry，写入 L3 并返回确认
+  res.json({ ok: true });
+});
+
+// ===== 历史消息（与 CLI 共享 L3）=====
+app.get('/api/history', (req, res) => {
+  try {
+    const history = memory.getL3(DATA_DIR, 50);
+    const messages = history.map(h => ({ role: h.role, content: h.content }));
+    res.json(messages);
+  } catch (e) {
+    res.json([]);
+  }
 });
 
 // ===== 启动 =====

@@ -1,0 +1,35 @@
+{"id":"1784864890578-v2y1","role":"user","content":"hi","timestamp":1784864890578}
+{"id":"1784864975709-hf5n","role":"user","content":"hi","timestamp":1784864975709}
+{"id":"1784864976501-eno6","role":"assistant","content":"嘿，今天有啥新鲜事吗？","timestamp":1784864976501}
+{"id":"1784865022358-duwr","role":"user","content":"hi","timestamp":1784865022358}
+{"id":"1784865023164-shjn","role":"assistant","content":"嘿，又碰面了！今天想干点啥，或者有啥想聊的？","timestamp":1784865023164}
+{"id":"1784866066141-brui","role":"user","content":"[下午了，他回来了。上次聊到：hi hi 嘿，今天有啥新鲜事吗？ hi 嘿，又碰面了！今天想干点啥，或者有啥想聊的？。像接话一样自然地打个招呼，1-2句。别像客服一样问\"在吗\"、\"你好\"。]","timestamp":1784866066141}
+{"id":"1784866067040-si77","role":"assistant","content":"嘿，下午好啊！今天过得怎么样？","timestamp":1784866067040}
+{"id":"1784866082099-d2ui","role":"user","content":"(用中文自然接一句，基于刚才聊的内容。别提\"沉默\"、\"安静\")\n\n最近：hi hi 嘿，今天有啥新鲜事吗 hi 嘿，又碰面了今天想干点啥，或者有啥想聊的","timestamp":1784866082099}
+{"id":"1784866082916-hk0p","role":"user","content":"还行吧。","timestamp":1784866082916}
+{"id":"1784866082961-83r1","role":"assistant","content":"嘿，今天干了啥有趣的事吗？或者有啥想吐槽的？","timestamp":1784866082961}
+{"id":"1784866083635-3ltu","role":"assistant","content":"“还行”可是个神秘答案，到底发生了啥？","timestamp":1784866083635}
+{"id":"1784866110411-w8x9","role":"user","content":"(用中文自然接一句，基于刚才聊的内容。别提\"沉默\"、\"安静\")\n\n最近：hi hi 嘿，今天有啥新鲜事吗 hi 嘿，又碰面了今天想干点啥，或者有啥想聊的 还行吧 “还行”可是个神秘答案，到底发生了啥","timestamp":1784866110411}
+{"id":"1784866111948-o3yp","role":"user","content":"It is not clear whether the two were ever married.","timestamp":1784866111948}
+{"id":"1784866112332-sia6","role":"assistant","content":"咋回事，今天特别低调？有啥悄悄话想说的？","timestamp":1784866112332}
+{"id":"1784866112742-bgh5","role":"assistant","content":"哦？这话听着有点故事啊，谁跟谁“结婚”这事不确定呢？聊点细节呗。","timestamp":1784866112742}
+{"id":"1784866147953-xeue","role":"user","content":"(用中文自然接一句，基于刚才聊的内容。别提\"沉默\"、\"安静\")\n\n最近：点啥，或者有啥想聊的 还行吧 “还行”可是个神秘答案，到底发生了啥 It is not clear whether the two were ever married 哦这话听着有点故事啊，谁跟谁“结婚”这事不确定呢聊点细节呗","timestamp":1784866147953}
+{"id":"1784866148993-f5mg","role":"assistant","content":"这“结婚”的事儿这么模糊，是听别人说的，还是自己猜的？","timestamp":1784866148993}
+{"id":"1784866153209-hpph","role":"user","content":"[下午了，他回来了。上次聊到： two were ever married 哦这话听着有点故事啊，谁跟谁“结婚”这事不确定呢聊点细节呗 这“结婚”的事儿这么模糊，是听别人说的，还是自己猜的？。像接话一样自然地打个招呼，1-2句。别像客服一样问\"在吗\"、\"你好\"。]","timestamp":1784866153209}
+{"id":"1784866154011-44tf","role":"assistant","content":"下午好啊，咋样，有啥新发现没？","timestamp":1784866154011}
+{"id":"1784866168427-htq7","role":"user","content":"(用中文自然接一句，基于刚才聊的内容。别提\"沉默\"、\"安静\")\n\n最近：个神秘答案，到底发生了啥 It is not clear whether the two were ever married 哦这话听着有点故事啊，谁跟谁“结婚”这事不确定呢聊点细节呗 这“结婚”的事儿这么模糊，是听别人说的，还是自己猜的","timestamp":1784866168427}
+{"id":"1784866169348-ismd","role":"assistant","content":"到底谁跟谁结婚啊，消息来源可靠吗？","timestamp":1784866169348}
+{"id":"1784866169461-4bjm","role":"user","content":"你现在能听见我说话对吧？","timestamp":1784866169461}
+{"id":"1784866170209-4482","role":"assistant","content":"嗯呢，听得清清楚楚，有啥想说的尽管说！","timestamp":1784866170209}
+{"id":"1784866224658-f415","role":"user","content":"(用中文自然接一句，基于刚才聊的内容。别提\"沉默\"、\"安静\")\n\n最近：her the two were ever married 哦这话听着有点故事啊，谁跟谁“结婚”这事不确定呢聊点细节呗 这“结婚”的事儿这么模糊，是听别人说的，还是自己猜的 你现在能听见我说话对吧 嗯呢，听得清清楚楚，有啥想说的尽管说","timestamp":1784866224658}
+{"id":"1784866225523-qxnn","role":"assistant","content":"到底啥事这么神秘，说来听听？我洗耳恭听！","timestamp":1784866225523}
+{"id":"1784866242076-vj14","role":"user","content":"(用中文自然接一句，基于刚才聊的内容。别提\"沉默\"、\"安静\")\n\n最近：her the two were ever married 哦这话听着有点故事啊，谁跟谁“结婚”这事不确定呢聊点细节呗 这“结婚”的事儿这么模糊，是听别人说的，还是自己猜的 你现在能听见我说话对吧 嗯呢，听得清清楚楚，有啥想说的尽管说","timestamp":1784866242076}
+{"id":"1784866242952-gnmb","role":"assistant","content":"到底啥事这么神秘，说来听听？我洗耳恭听！","timestamp":1784866242952}
+{"id":"1784866243187-2b0d","role":"user","content":"现在我用的还是这个。","timestamp":1784866243187}
+{"id":"1784866243924-ondb","role":"assistant","content":"行，那咱继续聊！有啥想聊的随时说。","timestamp":1784866243924}
+{"id":"1784866847979-f984","role":"user","content":"hi","timestamp":1784866847979}
+{"id":"1784866848782-q1gq","role":"assistant","content":"嘿！好久不见，最近咋样？有啥新鲜事吗？","timestamp":1784866848782}
+{"id":"1784866876366-mccd","role":"user","content":"hi","timestamp":1784866876366}
+{"id":"1784866877853-vvke","role":"assistant","content":"嘿！又见面了。最近有啥好玩的，或者烦心的事，都可以跟我说说～","timestamp":1784866877853}
+{"id":"1784866898328-he6m","role":"user","content":"hi","timestamp":1784866898328}
+{"id":"1784866899682-zv81","role":"assistant","content":"嘿！又碰面了。最近有啥想聊的，或者心里有啥想法，随时说～","timestamp":1784866899682}

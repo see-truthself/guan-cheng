@@ -1,0 +1,22 @@
+{
+  "name": "guan-cheng-cli",
+  "version": "0.1.0",
+  "description": "GuanCheng CLI — 宣纸上的智能交互体",
+  "main": "cli.js",
+  "type": "module",
+  "bin": {
+    "guan-cheng": "./cli.js"
+  },
+  "scripts": {
+    "start": "node cli.js",
+    "test": "node cli.js --test"
+  },
+  "dependencies": {
+    "chalk": "^5.3.0",
+    "dotenv": "^17.4.2",
+    "openai": "^6.37.0",
+    "playwright": "^1.61.1",
+    "pngjs": "^7.0.0",
+    "sharp": "^0.35.3"
+  }
+}

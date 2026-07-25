@@ -114,7 +114,9 @@ async function sendTextMessage() {
       buf = lines.pop();
       for (const line of lines) {
         if (!line.startsWith('data: ')) continue;
-        const data = JSON.parse(line.slice(6));
+        const raw = line.slice(6).trim();
+        if (raw === '[DONE]') continue;
+        const data = JSON.parse(raw);
         if (data.type === 'text') {
           fullText += data.content;
           appendToBubble(bubble, data.content);

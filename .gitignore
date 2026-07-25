@@ -17,21 +17,5 @@ data/ganhuo_extracted.txt
 data/wechat_article.txt
 data/wechat_page.html
 
-# 旧版备份文件
-server.js.backup
-server.js.clean
-server.js.509-old
-server.js.old-*
-server.min.js
-public/call-dialog-preview.html.bak
-.env.backup
-
-# Playwright 测试产物
-.playwright-cli/
-
-# TTS 测试音频
-output_audio/
-
-# 废弃试验脚本
-test-rag.js
-test_minimal.js
+# 归档目录（废弃代码、旧备份、测试产物）
+archive/

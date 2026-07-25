@@ -27,6 +27,20 @@ const CAMERA_OFFLINE_THRESHOLD = 30000; // 30秒无变化 → 离线
 const MOTION_THRESHOLD = 5000; // 像素差异阈值（0-65535）
 let wasCameraPresent = false; // 上一次是否检测到人
 
+// 检测帧是否有内容（非黑屏/非空白）
+function frameHasContent(fd) {
+  let brightPixels = 0;
+  // 采样检测（每 64 个像素检测 1 个）
+  for (let i = 0; i < fd.data.length; i += 256) {
+    const r = fd.data[i], g = fd.data[i + 1], b = fd.data[i + 2];
+    const brightness = (r + g + b) / 3;
+    if (brightness > 25) brightPixels++;
+  }
+  // 如果超过 8% 的采样像素有亮度 → 认为有内容
+  const totalSamples = Math.floor(fd.data.length / 256);
+  return brightPixels > totalSamples * 0.08;
+}
+
 function updateActive() {
   const now = Date.now();
   if (now - lastActiveTime > OFFLINE_TIMEOUT) {
@@ -134,8 +148,13 @@ function stopCameraSense() {
 function checkMotion() {
   if (!cameraStream || !cameraCtx || !cameraCanvas) return;
 
-  // 截当前帧
-  cameraCtx.drawImage(cameraStream, 0, 0, 160, 120);
+  try {
+    // 截当前帧
+    cameraCtx.drawImage(cameraStream, 0, 0, 160, 120);
+  } catch (e) {
+    // 视频流未就绪时静默跳过
+    return;
+  }
   const frameData = cameraCtx.getImageData(0, 0, 160, 120);
 
   if (lastFrameData) {
@@ -144,26 +163,33 @@ function checkMotion() {
     const curr = frameData.data;
     const prev = lastFrameData.data;
 
-    // 采样检测（每16个像素检测1个，降低计算量）
+    // 采样检测（每 64 个像素检测 1 个，降低计算量）
     for (let i = 0; i < curr.length; i += 64) {
       diff += Math.abs(curr[i] - prev[i]); // R 通道差异
     }
 
     const hasMotion = diff > MOTION_THRESHOLD;
+    const hasContent = frameHasContent(frameData);
 
     if (hasMotion && !wasCameraPresent) {
       // 之前没人，现在有人 → 欢迎回来
       wasCameraPresent = true;
-      console.log('📷 检测到有人出现');
+      console.log('📷 检测到有人出现（运动触发）');
       updateOnlineStatus('online');
       playCameraGreeting();
     } else if (!hasMotion && wasCameraPresent) {
       // 之前有人，现在没人 → 开始计时
       wasCameraPresent = false;
       console.log('📷 检测到可能离开');
-    } else if (hasMotion) {
-      // 持续有人，更新活动时间
+    } else if (hasMotion && wasCameraPresent) {
+      // 持续有人且在动 → 更新活动时间
       updateActive();
+    } else if (!hasMotion && !wasCameraPresent && hasContent) {
+      // 没人被标记但帧有内容 → 用户已经在画面里了（静坐）
+      wasCameraPresent = true;
+      console.log('📷 检测到人在画面（静态存在）');
+      updateOnlineStatus('online');
+      playCameraGreeting();
     }
   }
 
@@ -201,7 +227,9 @@ async function playCameraGreeting() {
       buffer = lines.pop();
       for (const line of lines) {
         if (!line.startsWith('data: ')) continue;
-        const data = JSON.parse(line.slice(6));
+        const raw = line.slice(6).trim();
+        if (raw === '[DONE]') continue;
+        const data = JSON.parse(raw);
         if (data.type === 'text') fullText += data.content;
       }
     }
@@ -215,8 +243,22 @@ async function playCameraGreeting() {
   }
 }
 
-// ===== 加载历史消息 =====
-function loadPersisted() {
+// ===== 加载历史消息（优先从后端 L3 加载，与 CLI 对齐）=====
+async function loadPersisted() {
+  try {
+    // 先从后端加载 L3 历史（与 CLI 共享）
+    const res = await fetch('/api/history');
+    if (res.ok) {
+      const history = await res.json();
+      if (history.length > 0) {
+        messages.push(...history);
+        console.log(`📜 已从后端加载 ${history.length} 条历史消息`);
+        return;
+      }
+    }
+  } catch (e) { console.log('loadHistory failed:', e); }
+
+  // 降级：从 localStorage 加载
   try {
     const saved = localStorage.getItem(MSG_KEY);
     if (saved) {
@@ -393,7 +435,9 @@ async function playGreeting(callback) {
       buffer = lines.pop();
       for (const line of lines) {
         if (!line.startsWith('data: ')) continue;
-        const data = JSON.parse(line.slice(6));
+        const raw = line.slice(6).trim();
+        if (raw === '[DONE]') continue;
+        const data = JSON.parse(raw);
         if (data.type === 'text') greeting += data.content;
       }
     }
@@ -405,6 +449,7 @@ async function playGreeting(callback) {
     callSubtitle.appendChild(div);
 
     ttsQueue.push(msg);
+    setCallState('SPEAKING');
     playNextTTS();
 
     waitForTTSComplete().then(() => callback());
@@ -416,6 +461,7 @@ async function playGreeting(callback) {
     div.textContent = fallback;
     callSubtitle.appendChild(div);
     ttsQueue.push(fallback);
+    setCallState('SPEAKING');
     playNextTTS();
     waitForTTSComplete().then(() => callback());
   }
@@ -445,7 +491,12 @@ function hangup() {
 
 function startListening() {
   console.log('🔊 startListening 调用 callState:', callState, 'isRecording:', isRecording);
+
+  // 刚从 SPEAKING 转过来 → 允许过渡到 LISTENING
   if (callState === 'SPEAKING') {
+    setCallState('LISTENING');
+  }
+  if (callState === 'PROCESSING') {
     stopSpeaking(); ttsQueue = []; ttsPlaying = false;
     if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   }
@@ -547,7 +598,9 @@ async function sendProactiveMessage() {
       buffer = lines.pop();
       for (const line of lines) {
         if (!line.startsWith('data: ')) continue;
-        const data = JSON.parse(line.slice(6));
+        const raw = line.slice(6).trim();
+        if (raw === '[DONE]') continue;
+        const data = JSON.parse(raw);
         if (data.type === 'text') {
           fullText += data.content;
           updateStreamingSubtitle(fullText);
@@ -616,7 +669,7 @@ async function startVoiceRecording() {
       } catch (err) {
         console.error('🎤 ASR 失败:', err);
         callSubtitle.innerHTML = '<div class="subtitle-line assistant" style="color:rgba(180,60,40,0.5)">没听清，再说一次</div>';
-        setCallState('IDLE');
+        setCallState('LISTENING');
       }
 
       // 清理
@@ -739,7 +792,9 @@ async function sendVoiceMessage(text) {
       buffer = lines.pop();
       for (const line of lines) {
         if (!line.startsWith('data: ')) continue;
-        const data = JSON.parse(line.slice(6));
+        const raw = line.slice(6).trim();
+        if (raw === '[DONE]') continue;
+        const data = JSON.parse(raw);
         if (data.type === 'text') {
           fullText += data.content;
           if (currentMode === 'call') updateStreamingSubtitle(fullText);
@@ -768,9 +823,6 @@ async function sendVoiceMessage(text) {
       if (fullText) postRoundProcess(text, fullText); // 对话结束处理
       delayedStartListening();
     });
-    if (callState === 'PROCESSING') {
-      waitForTTSComplete().then(() => delayedStartListening());
-    }
   } catch (err) {
     console.error('Chat error:', err);
     updateStreamingSubtitle('墨迹暂散...');
@@ -845,7 +897,7 @@ function playNextTTS() {
 
   // DashScope 优先，失败降级浏览器
   playDashScopeTTS(text).catch(e => {
-    console.log('DashScope 失败，降级浏览器:', e.message);
+    console.warn('⚠️ DashScope TTS 失败，降级浏览器:', e.message, '| 文本:', text.slice(0, 30));
     return playBrowserTTS(text);
   }).finally(() => {
     // 音频播完后 → 释放锁 → 检查队列
@@ -865,11 +917,14 @@ function ensureTTSRunning() {
 function playBrowserTTS(text) {
   return new Promise((resolve) => {
     if (!window.speechSynthesis) { resolve(); return; }
-    const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
-    if (!cleanText.trim() || cleanText.length < 2) { resolve(); return; }
+    const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim();
+    if (!cleanText || cleanText.length < 2) { resolve(); return; }
+
+    // 先清掉浏览器语音队列，防止和 DashScope 重叠
+    speechSynthesis.cancel();
 
     const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = 'zh-CN';  // 强制中文（砍英文 TTS）
+    utterance.lang = 'zh-CN';
     utterance.rate = currentMood.rate || 0.95;
     utterance.volume = (currentMood.volume || 55) / 100;
 
@@ -881,7 +936,7 @@ function playBrowserTTS(text) {
     const finish = () => { if (!done) { done = true; resolve(); } };
     utterance.onend = finish;
     utterance.onerror = finish;
-    setTimeout(() => finish(), 15000);
+    setTimeout(() => finish(), 30000);
     speechSynthesis.speak(utterance);
   });
 }
@@ -890,14 +945,19 @@ function playDashScopeTTS(text) {
   return new Promise((resolve, reject) => {
     const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
     if (!cleanText.trim() || cleanText.length < 2) { resolve(); return; }
-    const timeout = setTimeout(() => { reject(new Error('timeout')); }, 15000);
+    const timeout = setTimeout(() => { reject(new Error('timeout 30s')); }, 30000);
 
     fetch('/api/dashscope-tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: cleanText, rate: currentMood.rate, volume: currentMood.volume }),
     })
-    .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.blob(); })
+    .then(res => {
+      console.log('TTS HTTP:', res.status, res.headers.get('content-type'));
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.blob();
+    })
     .then(blob => {
+      console.log('TTS blob:', blob.size, 'bytes, type:', blob.type);
       if (!blob || blob.size < 100) {
         clearTimeout(timeout);
         resolve();
@@ -918,17 +978,17 @@ function playDashScopeTTS(text) {
         cleanup();
         resolve();
       };
-      audio.onerror = () => {
+      audio.onerror = (e) => {
         if (done) return;
         done = true;
         cleanup();
-        reject(new Error('play error'));
+        reject(new Error('audio play error'));
       };
       audio.play().catch(e => {
         if (done) return;
         done = true;
         cleanup();
-        reject(e);
+        reject(new Error('play() rejected: ' + e.message));
       });
     })
     .catch(err => { clearTimeout(timeout); reject(err); });

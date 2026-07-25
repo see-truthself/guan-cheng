@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ls \"c:/Users/ZhuanZ/Documents/New project/../\" | head -20)",
+      "Read(//c/Users/ZhuanZ/Documents/**)",
+      "Read(//c/Users/ZhuanZ/.claude/projects/c--Users-ZhuanZ-Documents-New-project/memory/**)",
+      "Bash(node \"c:/Users/ZhuanZ/Documents/New project/server.js\")",
+      "WebFetch(domain:github.com)",
+      "Bash(git config *)",
+      "Bash(git remote *)",
+      "Bash(git add *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git push *)",
+      "WebSearch",
+      "Bash(cd \"c:/Users/ZhuanZ/Documents/New project\" && mkdir -p output_audio && rm -f output_audio/*.wav output_audio/*.mp3)",
+      "WebFetch(domain:help.aliyun.com)",
+      "Bash(python -c ' *)",
+      "Bash(taskkill //F //IM node.exe)",
+      "Bash(taskkill //F //IM python.exe)",
+      "Edit(~/.claude/skills/disk-check/**)",
+      "Bash(bash ~/.claude/scripts/disk-check.sh)"
+    ],
+    "additionalDirectories": [
+      "C:\\Users\\ZhuanZ\\Documents\\New project\\output_audio"
+    ]
+  }
+}
