@@ -26,7 +26,8 @@
 │
 ├── 工具（四肢）
 │   ├── get_time / read_file / save_memory / run_shell
-│   └── MCP（第四周接入）
+│   ├── <BROWSER> 网页任务（wttr.in 天气 + fetch 抓取）
+│   └── MCP（待接入）
 │
 └── 记忆（经验）
     ├── L1 用户画像（不变的东西）
