@@ -8,6 +8,7 @@ const toCallBtn = document.getElementById('toCallBtn');
 let currentMode = 'call';
 
 function switchMode(mode) {
+  if (mode === currentMode) return;  // 防止重复切换
   currentMode = mode;
   if (mode === 'chat') {
     callMode.classList.add('hidden');

@@ -165,9 +165,7 @@ function createRepl(soul) {
 
     switch (input) {
       case '/quit': case '/exit':
-        console.log(C_GR('\n🍃 墨迹暂散，再见。'));
         rl.close();
-        process.exit(0);
         return;
 
       case '/help':
@@ -246,6 +244,10 @@ function createRepl(soul) {
           }
           process.stdout.write(C_WHITE(token));
           fullText += token;
+        },
+        onToolCall: ({ name, input }) => {
+          setStatus('tool');
+          process.stdout.write(C_DIM(`\n  ⚡ ${name}: ${input.slice(0, 60)}...\n`));
         },
         onDone: () => {
           process.stdout.write('\n');

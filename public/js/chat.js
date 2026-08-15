@@ -15,7 +15,7 @@ function renderPersistedMessages() {
     });
   } catch (e) { console.log('renderPersistedMessages failed:', e); }
 }
-renderPersistedMessages();
+// renderPersistedMessages() 改由 call-state.js 的 loadPersisted() 异步回调触发
 
 msgInput.addEventListener('input', () => {
   msgInput.style.height = 'auto';
@@ -51,7 +51,7 @@ function addChatBubble(role, content, isStreaming) {
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
   if (isStreaming) {
-    bubble.innerHTML = '<div class="typing-indicator"><span></span><span></span><span></span></div>';
+    // 不再显示打字指示器，直接等文字流进来
   } else {
     bubble.textContent = content;
   }
@@ -67,11 +67,6 @@ function addChatBubble(role, content, isStreaming) {
 }
 
 function appendToBubble(bubble, text) {
-  const indicator = bubble.querySelector('.typing-indicator');
-  if (indicator) {
-    indicator.remove();
-    bubble.textContent = '';
-  }
   bubble.textContent += text;
   scrollChatBottom();
 }
@@ -98,13 +93,14 @@ async function sendTextMessage() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, mode: 'chat', mood })
+      body: JSON.stringify({ messages, mode: 'chat', mood, useAgent: true })
     });
     if (!res.ok) throw new Error('请求失败');
 
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let fullText = '', buf = '';
+    const knowledgeSources = [];
 
     while (true) {
       const { done, value } = await reader.read();
@@ -120,6 +116,12 @@ async function sendTextMessage() {
         if (data.type === 'text') {
           fullText += data.content;
           appendToBubble(bubble, data.content);
+        } else if (data.type === 'knowledge') {
+          for (const source of data.sources || []) {
+            if (!knowledgeSources.includes(source)) knowledgeSources.push(source);
+          }
+        } else if (data.type === 'tool') {
+          // 工具调用仅作为流程状态；回答正文仍由 text 事件呈现。
         } else if (data.type === 'error') {
           appendToBubble(bubble, data.content);
         }
@@ -130,11 +132,17 @@ async function sendTextMessage() {
       saveMessages();
     }
 
+    if (knowledgeSources.length) {
+      const sources = document.createElement('div');
+      sources.className = 'knowledge-sources';
+      sources.textContent = `参考：${knowledgeSources.join('、')}`;
+      bubble.parentElement?.appendChild(sources);
+      scrollChatBottom();
+    }
+
     // 对话结束：情绪分析 + L3 提取
     if (fullText) postRoundProcess(text, fullText);
   } catch (err) {
-    const indicator = bubble.querySelector('.typing-indicator');
-    if (indicator) indicator.remove();
     bubble.textContent = '墨迹暂时散了，稍后再试。';
   }
 

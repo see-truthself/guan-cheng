@@ -51,6 +51,7 @@ function updateActive() {
     }
   }
   lastActiveTime = now;
+  updateLastActive();
 }
 
 function updateOnlineStatus(status) {
@@ -90,6 +91,191 @@ setInterval(() => {
     updateOnlineStatus('offline');
   }
 }, 30000);
+
+// ===== 时间感知 =====
+function getTimeContext() {
+  const now = new Date();
+  const hour = now.getHours();
+  const weekday = now.getDay();
+  const month = now.getMonth() + 1;
+  const date = now.getDate();
+
+  let period;
+  if (hour >= 5 && hour < 9) period = '凌晨';
+  else if (hour >= 9 && hour < 12) period = '早上';
+  else if (hour >= 12 && hour < 14) period = '中午';
+  else if (hour >= 14 && hour < 18) period = '下午';
+  else if (hour >= 18 && hour < 22) period = '晚上';
+  else period = '深夜';
+
+  const specialDates = {
+    '01-01': '元旦',
+    '05-01': '劳动节',
+    '06-01': '儿童节',
+    '10-01': '国庆节',
+    '05-04': '青年节',
+  };
+  const dateKey = `${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
+  const specialDay = specialDates[dateKey] || null;
+
+  return { period, hour, isWeekend: weekday === 0 || weekday === 6, specialDay, dateKey };
+}
+
+// ===== 重逢计算 =====
+function computeReunionGap() {
+  const stored = localStorage.getItem('guancheng-last-active');
+  if (!stored) return Infinity;
+  return (Date.now() - new Date(stored).getTime()) / 60000;
+}
+
+function updateLastActive() {
+  localStorage.setItem('guancheng-last-active', new Date().toISOString());
+}
+
+// ===== 主动消息池 =====
+function getProactiveMessage(context) {
+  const { period, specialDay, reunionMinutes } = context;
+
+  if (specialDay) {
+    const pool = [
+      `今天${specialDay}，`,
+      `${specialDay}快乐。`,
+    ];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  if (reunionMinutes > 1440) {
+    const pool = ['好久不见。', '走了这么久，回来了？', '嗯，你终于来了。'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  } else if (reunionMinutes > 240) {
+    const pool = ['嗯，你来了。', '回来了？', '走了挺久。'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  } else if (reunionMinutes > 30) {
+    const pool = ['嗯。', '你回来了。', '还在。'];
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  switch (period) {
+    case '早上':
+    case '中午':
+      return ['早。', '醒了？', '早上好。'][Math.floor(Math.random() * 3)];
+    case '下午':
+      return ['在干嘛？', '下午好。', '还没忙完？'][Math.floor(Math.random() * 3)];
+    case '晚上':
+      return ['还没睡？', '在干嘛？', '今天怎么样？'][Math.floor(Math.random() * 3)];
+    default:
+      return ['还没睡？', '这么晚。', '嗯。'][Math.floor(Math.random() * 3)];
+  }
+}
+
+// ===== 空闲主动循环 =====
+const IDLE_PROACTIVE_DELAY = 8000;
+const IDLE_PROACTIVE_INTERVAL = 45000;
+const IDLE_ACTIVE_WINDOWS = [
+  { start: 9, end: 12 },
+  { start: 14, end: 17 },
+  { start: 20, end: 23 },
+];
+
+let idleProactiveTimer = null;
+let reunionGreetingShown = false;
+
+function shouldProactivelySpeak() {
+  const hour = new Date().getHours();
+  const inWindow = IDLE_ACTIVE_WINDOWS.some(w => hour >= w.start && hour < w.end);
+  if (!inWindow) return false;
+
+  const input = document.getElementById('msgInput');
+  if (document.activeElement === input) return false;
+
+  // 最后一条是 assistant → 刚说过话，不重复搭话
+  if (messages.length > 0 && messages[messages.length - 1].role === 'assistant') {
+    return false;
+  }
+
+  // 距离上次主动搭话至少 15 秒，避免频繁打扰
+  const lastProactive = parseInt(localStorage.getItem('guancheng-last-proactive') || '0', 10);
+  if (Date.now() - lastProactive < 15 * 1000) {
+    return false;
+  }
+
+  return true;
+}
+
+function markProactiveSpoken() {
+  localStorage.setItem('guancheng-last-proactive', String(Date.now()));
+}
+
+async function doProactiveGreeting() {
+  if (callState !== 'IDLE') return;
+  if (greetingInProgress) return;
+
+  const timeCtx = getTimeContext();
+  const reunionMinutes = computeReunionGap();
+
+  // 重逢问候（只触发一次）
+  if (reunionMinutes > 30 && !reunionGreetingShown) {
+    reunionGreetingShown = true;
+    greetingInProgress = true;
+    const msg = getProactiveMessage({ ...timeCtx, reunionMinutes });
+
+    messages.push({ role: 'assistant', content: msg });
+    saveMessages();
+
+    if (currentMode === 'call') {
+      const div = document.createElement('div');
+      div.className = 'subtitle-line assistant';
+      div.textContent = msg;
+      callSubtitle.appendChild(div);
+      ttsQueue.push(msg);
+      setCallState('SPEAKING');
+      playNextTTS();
+      waitForTTSComplete().then(() => {
+        greetingInProgress = false;
+        if (callState !== 'IDLE') startListening();
+      });
+    } else {
+      addChatBubble('assistant', msg);
+      greetingInProgress = false;
+    }
+    markProactiveSpoken();
+    return;
+  }
+
+  // 普通主动搭话
+  if (shouldProactivelySpeak()) {
+    greetingInProgress = true;
+    const msg = getProactiveMessage(timeCtx);
+
+    messages.push({ role: 'assistant', content: msg });
+    saveMessages();
+
+    if (currentMode === 'call') {
+      const div = document.createElement('div');
+      div.className = 'subtitle-line assistant';
+      div.textContent = msg;
+      callSubtitle.appendChild(div);
+      ttsQueue.push(msg);
+      setCallState('SPEAKING');
+      playNextTTS();
+      waitForTTSComplete().then(() => {
+        greetingInProgress = false;
+        if (callState !== 'IDLE') startListening();
+      });
+    } else {
+      addChatBubble('assistant', msg);
+      greetingInProgress = false;
+    }
+  }
+}
+
+function startIdleProactiveLoop() {
+  updateLastActive();
+  setTimeout(() => {
+    doProactiveGreeting();
+    idleProactiveTimer = setInterval(doProactiveGreeting, IDLE_PROACTIVE_INTERVAL);
+  }, IDLE_PROACTIVE_DELAY);
+}
 
 // ===== 摄像头感知逻辑 =====
 
@@ -211,7 +397,7 @@ async function playCameraGreeting() {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], mode: 'call' })
+      body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], mode: 'call', skipL3: true })
     });
 
     if (!res.ok) return;
@@ -250,9 +436,12 @@ async function loadPersisted() {
     const res = await fetch('/api/history');
     if (res.ok) {
       const history = await res.json();
-      if (history.length > 0) {
-        messages.push(...history);
-        console.log(`📜 已从后端加载 ${history.length} 条历史消息`);
+      // 只保留有合法 role 的消息，过滤掉 Obsidian 导入的非对话条目
+      const valid = history.filter(h => h.role === 'user' || h.role === 'assistant');
+      if (valid.length > 0) {
+        messages.push(...valid);
+        console.log(`📜 已从后端加载 ${valid.length} 条历史消息`);
+        if (typeof renderPersistedMessages === 'function') renderPersistedMessages();
         return;
       }
     }
@@ -263,7 +452,10 @@ async function loadPersisted() {
     const saved = localStorage.getItem(MSG_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      messages.push(...parsed);
+      // 同样过滤非法 role
+      const valid = parsed.filter(m => m.role === 'user' || m.role === 'assistant');
+      messages.push(...valid);
+      if (typeof renderPersistedMessages === 'function') renderPersistedMessages();
     }
   } catch (e) { console.log('loadPersisted failed:', e); }
 }
@@ -296,36 +488,9 @@ function decayMood() {
   } catch (e) {}
 }
 
-// ===== 对话结束处理：情绪 + L3 =====
+// ===== 对话结束处理 =====
 async function postRoundProcess(userText, aiText) {
-  try {
-    // 情绪分析
-    const moodRes = await fetch('/api/mood', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userMessage: userText, aiReply: aiText }),
-    });
-    if (moodRes.ok) {
-      const moodData = await moodRes.json();
-      localStorage.setItem(MOOD_KEY, JSON.stringify(moodData));
-      Object.assign(currentMood, moodData);
-      if (typeof setInkMoodScore === 'function') setInkMoodScore(currentMood.score);
-    }
-
-    // L3 提取（低频高质）
-    const extractRes = await fetch('/api/l3/extract', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userMessage: userText, aiReply: aiText }),
-    });
-    if (extractRes.ok) {
-      const { should_save, entry } = await extractRes.json();
-      if (should_save && entry) {
-        await fetch('/api/confidant/l3', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entry }),
-        });
-      }
-    }
-  } catch (e) { console.log('postRoundProcess failed:', e); }
+  // TODO: 情绪引擎和 L3 提取后续接入
 }
 
 // =================================================================
@@ -336,6 +501,7 @@ const callStatus  = document.getElementById('callStatus');
 const callSubtitle = document.getElementById('callSubtitle');
 const hangupBtn   = document.getElementById('hangupBtn');
 let callState     = 'IDLE';
+let greetingInProgress = false; // 防止问候语重复触发
 let recognition   = null; // 废弃，保留引用防止其他代码报错
 let isRecording   = false;
 let restartAttempts = 0;
@@ -343,7 +509,7 @@ let mediaRecorder  = null;
 let audioChunks    = [];
 let recordingStream = null;
 let recordingTimer = null;
-const MAX_RECORD_MS = 8000; // 最长录 8 秒
+const MAX_RECORD_MS = 8000; // 最长录 8 秒自动停止
 let ttsQueue      = [];
 let ttsPlaying    = false;
 let currentAudio  = null;
@@ -395,6 +561,8 @@ let confidantData = null;
 })();
 
 async function playGreeting(callback) {
+  if (greetingInProgress) return;       // 防重入：已经在打招呼了就不重复触发
+  greetingInProgress = true;
   setCallState('PROCESSING');
   callSubtitle.innerHTML = '';
 
@@ -411,15 +579,15 @@ async function playGreeting(callback) {
   const greetingPrompt = lastTopic.trim()
     ? lang === 'en'
       ? `[It's ${timeHint}. Someone you know just came back. Last you talked about: "${lastTopic}". Greet them naturally — like picking up where you left off. 1-2 sentences. Don't ask "how are you" like a script.]`
-      : `[${timeHint}了，他回来了。上次聊到：${lastTopic}。像接话一样自然地打个招呼，1-2句。别像客服一样问"在吗"、"你好"。]`
+      : `[${timeHint}了，你回来了。上次聊到：${lastTopic}。像接话一样自然地打个招呼，1-2句。别像客服一样问"在吗"、"你好"。]`
     : lang === 'en'
       ? `[It's ${timeHint}. Someone you know just arrived. Greet them like a friend — short, natural, a little dry. 1-2 lines. Don't ask "how are you".]`
-      : `[${timeHint}了，他来了。像朋友一样打个招呼，1-2句，轻松自然点。别问"在吗"。]`;
+      : `[${timeHint}了，你来了。像朋友一样打个招呼，1-2句，轻松自然点。别问"在吗"。]`;
 
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [{ role: 'user', content: greetingPrompt }], mode: 'call' })
+      body: JSON.stringify({ messages: [{ role: 'user', content: greetingPrompt }], mode: 'call', skipL3: true })
     });
     if (!res.ok) throw new Error('Greeting failed');
 
@@ -452,7 +620,7 @@ async function playGreeting(callback) {
     setCallState('SPEAKING');
     playNextTTS();
 
-    waitForTTSComplete().then(() => callback());
+    waitForTTSComplete().then(() => { greetingInProgress = false; callback(); });
   } catch (e) {
     console.error('Greeting error:', e);
     const fallback = lang === 'en' ? 'You. Took your time.' : '嗯，你终于来了。';
@@ -463,18 +631,18 @@ async function playGreeting(callback) {
     ttsQueue.push(fallback);
     setCallState('SPEAKING');
     playNextTTS();
-    waitForTTSComplete().then(() => callback());
+    waitForTTSComplete().then(() => { greetingInProgress = false; callback(); });
   }
 }
 
 function startCall() {
   console.log('📞 startCall 触发, callState:', callState);
-  if (callState !== 'IDLE') return;
+  if (callState !== 'IDLE') return;        // 已经在通话中，不重复启动
+  if (greetingInProgress) return;          // 问候语进行中，不重复触发
   unlockAudio();
   decayMood(); // 情绪衰减
   hangupBtn.classList.add('active');
   hangupBtn.innerHTML = '&#9742;';
-  startCameraSense(); // 启动摄像头感知
   playGreeting(() => { if (callState !== 'IDLE') startListening(); });
 }
 
@@ -482,6 +650,7 @@ function hangup() {
   stopRecording(); stopSpeaking();
   stopSilenceTimer(); stopCameraSense(); // 停止摄像头
   ttsQueue = []; ttsPlaying = false; restartAttempts = 0;
+  greetingInProgress = false;
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   setCallState('IDLE');
   hangupBtn.classList.remove('active');
@@ -499,6 +668,7 @@ function startListening() {
   if (callState === 'PROCESSING') {
     stopSpeaking(); ttsQueue = []; ttsPlaying = false;
     if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+    setCallState('LISTENING');
   }
   if (callState !== 'IDLE' && callState !== 'LISTENING') return;
 
@@ -545,7 +715,7 @@ function setSpeaking()   { setCallState('SPEAKING'); }
 //  主动搭话 — 沉默太久观澄自己开口
 // =================================================================
 let silenceTimer = null;
-const SILENCE_SECONDS = 8; // 8秒没人说话就主动来
+const SILENCE_SECONDS = 30; // 30 秒没人说话就主动接话
 
 function startSilenceTimer() {
   stopSilenceTimer();
@@ -582,7 +752,7 @@ async function sendProactiveMessage() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: prompt, mode: 'call' })
+      body: JSON.stringify({ messages: prompt, mode: 'call', skipL3: true })
     });
     if (!res.ok) throw new Error('请求失败');
 
@@ -652,6 +822,8 @@ async function startVoiceRecording() {
     };
 
     mediaRecorder.onstop = async () => {
+      // 挂断后不再处理录音结果，防止通话复活
+      if (callState === 'IDLE') return;
       const blob = new Blob(audioChunks, { type: 'audio/webm' });
       audioChunks = [];
       isRecording = false;
@@ -665,11 +837,13 @@ async function startVoiceRecording() {
         } else {
           callSubtitle.innerHTML = '';
           setCallState('LISTENING');
+          // 不再自动重录，等待用户再次说话
         }
       } catch (err) {
         console.error('🎤 ASR 失败:', err);
         callSubtitle.innerHTML = '<div class="subtitle-line assistant" style="color:rgba(180,60,40,0.5)">没听清，再说一次</div>';
         setCallState('LISTENING');
+        // 不再自动重录，避免死循环
       }
 
       // 清理
@@ -895,15 +1069,13 @@ function playNextTTS() {
   const text = ttsQueue.shift();
   console.log('🔊 TTS 播放:', text.slice(0, 40));
 
-  // DashScope 优先，失败降级浏览器
+  // DashScope TTS
   playDashScopeTTS(text).catch(e => {
-    console.warn('⚠️ DashScope TTS 失败，降级浏览器:', e.message, '| 文本:', text.slice(0, 30));
-    return playBrowserTTS(text);
+    console.warn('⚠️ DashScope TTS 失败:', e.message);
   }).finally(() => {
     // 音频播完后 → 释放锁 → 检查队列
     ttsPlaying = false;
     if (ttsQueue.length > 0) {
-      // 小延迟防止浏览器音频资源未释放干净
       setTimeout(() => playNextTTS(), 150);
     }
   });
@@ -912,33 +1084,6 @@ function playNextTTS() {
 /** 从外部推句子进来时调用（不触发竞态，只是安全地启动队列） */
 function ensureTTSRunning() {
   if (!ttsPlaying && ttsQueue.length > 0) playNextTTS();
-}
-
-function playBrowserTTS(text) {
-  return new Promise((resolve) => {
-    if (!window.speechSynthesis) { resolve(); return; }
-    const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim();
-    if (!cleanText || cleanText.length < 2) { resolve(); return; }
-
-    // 先清掉浏览器语音队列，防止和 DashScope 重叠
-    speechSynthesis.cancel();
-
-    const utterance = new SpeechSynthesisUtterance(cleanText);
-    utterance.lang = 'zh-CN';
-    utterance.rate = currentMood.rate || 0.95;
-    utterance.volume = (currentMood.volume || 55) / 100;
-
-    const voices = speechSynthesis.getVoices();
-    const zhVoice = voices.find(v => v.lang.startsWith('zh'));
-    if (zhVoice && utterance.lang === 'zh-CN') utterance.voice = zhVoice;
-
-    let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    utterance.onend = finish;
-    utterance.onerror = finish;
-    setTimeout(() => finish(), 30000);
-    speechSynthesis.speak(utterance);
-  });
 }
 
 function playDashScopeTTS(text) {
@@ -997,10 +1142,20 @@ function playDashScopeTTS(text) {
 
 function waitForTTSComplete() {
   return new Promise((resolve) => {
+    const timeout = setTimeout(() => {
+      console.warn('⚠️ TTS 等待超时，优雅降级');
+      ttsPlaying = false;
+      // 不暴力清空队列，让 playNextTTS 自然处理剩余项
+      resolve();
+    }, 30000);
+
     const check = () => {
       if (!ttsPlaying && ttsQueue.length === 0) {
+        clearTimeout(timeout);
         resolve();
-      } else { setTimeout(check, 300); }
+      } else {
+        setTimeout(check, 300);
+      }
     };
     check();
   });
@@ -1010,4 +1165,7 @@ hangupBtn.addEventListener('click', () => {
   console.log('🖱️ hangupBtn 被点击, callState:', callState);
   if (callState === 'IDLE') startCall(); else hangup();
 });
+
+// ===== 启动主动循环 =====
+startIdleProactiveLoop();
 console.log('✅ call-state.js 初始化完成, hangupBtn:', hangupBtn);

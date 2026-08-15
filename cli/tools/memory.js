@@ -15,8 +15,15 @@ const require = createRequire(import.meta.url);
 const memory = require('../../lib/memory/index.js');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, '../data');
+const fs = require('fs');
 
+// 默认 CLI 本地数据目录，优先 fallback 到项目根 data/
+const CLI_DATA_DIR = path.join(__dirname, '../data');
+export function getDataDir() {
+  const projectData = path.join(__dirname, '..', '..', 'data');
+  return fs.existsSync(projectData) ? projectData : CLI_DATA_DIR;
+}
+const DATA_DIR = getDataDir();
 // L1
 export function loadL1() { return memory.loadL1(DATA_DIR); }
 export function saveL1(profile) { memory.saveL1(DATA_DIR, profile); }
