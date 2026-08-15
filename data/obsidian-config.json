@@ -1,0 +1,78 @@
+{
+  "vault": "C:\\Users\\ZhuanZ\\Documents\\Obsidian Vault",
+  "maxBudget": 2000,
+  "defaultMaxFiles": 2,
+  "directories": {
+    "L4-个人思考": {
+      "level": "public",
+      "description": "个人思考，可自由检索引用",
+      "maxFiles": 3,
+      "maxChars": 3000
+    },
+    "地缘战争": {
+      "level": "public",
+      "description": "地缘政治笔记，可检索",
+      "maxFiles": 2,
+      "maxChars": 2500
+    },
+    "宗教叙事": {
+      "level": "public",
+      "description": "宗教叙事笔记，可检索",
+      "maxFiles": 2,
+      "maxChars": 2500
+    },
+    "金融系列": {
+      "level": "restricted",
+      "description": "金融相关，检索前需用户明确提及相关话题",
+      "maxFiles": 2,
+      "maxChars": 2500,
+      "requireKeyword": ["金融", "美元", "石油", "汇率", "战争", "经济"]
+    },
+    "技术Wiki": {
+      "level": "public",
+      "description": "技术 Wiki，可检索",
+      "maxFiles": 2,
+      "maxChars": 2500
+    },
+    "AI Agent基础认知": {
+      "level": "public",
+      "description": "AI/Agent 学习笔记，可检索",
+      "maxFiles": 2,
+      "maxChars": 2500
+    },
+    "Clippings": {
+      "level": "restricted",
+      "description": "剪藏内容，仅当用户主动询问时检索",
+      "maxFiles": 1,
+      "maxChars": 2000,
+      "requireKeyword": true
+    },
+    "50.个人": {
+      "level": "private",
+      "description": "私人日记/对话日志，不自动检索，仅在用户明确要求时返回摘要",
+      "maxFiles": 0,
+      "maxChars": 0,
+      "denyAutoRetrieve": true
+    },
+    "10.项目": {
+      "level": "restricted",
+      "description": "项目笔记，仅检索观澄相关项目",
+      "maxFiles": 1,
+      "maxChars": 2000,
+      "requireKeyword": ["观澄", "项目", "guancheng"]
+    },
+    "语料库": {
+      "level": "public",
+      "description": "语料库，可检索",
+      "maxFiles": 2,
+      "maxChars": 2000
+    }
+  },
+  "topicSeeds": {
+    "enabled": true,
+    "interval": 10,
+    "sources": ["L4-个人思考", "地缘战争", "宗教叙事", "金融系列"],
+    "maxSeedsPerTurn": 1,
+    "promptTemplate": "你刚刚想到一段值得聊的内容：\n【{title}】\n{excerpt}\n\n自然地把它带进对话，不要生硬。可以提问，可以感慨，可以类比，像朋友忽然想到什么就说什么。"
+  }
+}

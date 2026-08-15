@@ -17,5 +17,34 @@ data/ganhuo_extracted.txt
 data/wechat_article.txt
 data/wechat_page.html
 
+# 运行时数据（画像、经验、对话历史、session 记录、状态）
+data/l1-profile.json
+data/l2-wisdom.jsonl
+data/l3-history.jsonl
+data/memory/
+data/sessions/
+data/state.json
+data/state.md
+data/daily-brief.txt
+data/voice_id.txt
+cli/data/l1-profile.json
+cli/data/l2-wisdom.jsonl
+cli/data/l3-history.jsonl
+cli/data/conversations.jsonl
+
+# 一次性导入/调试产物
+data/deepseek-chat*.json
+data/ds*.json
+data/debug-extract.py
+data/process.py
+public/test-tone.*
+scripts/asr-smoke.js
+scripts/fetch-deepseek.js
+scripts/sync-deepseek-to-l4.js
+lib/llm-baidu.js
+
+# 临时脚本
+tmp_add_python_path.ps1
+
 # 归档目录（废弃代码、旧备份、测试产物）
 archive/

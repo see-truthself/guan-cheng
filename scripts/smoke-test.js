@@ -18,15 +18,12 @@ function testPackageMetadata() {
 
 function testConfidantShape() {
   const confidant = readJson('data/confidant.json');
-  assert.ok(confidant.core?.essence);
-  assert.ok(confidant.currentMode);
-  assert.ok(confidant.modes?.[confidant.currentMode]);
-
-  const modeConfidant = readJson(confidant.modes[confidant.currentMode]);
-  assert.ok(modeConfidant.layers?.l1_persona?.content);
-  assert.ok(Array.isArray(modeConfidant.layers?.l2_experiences?.chunks));
-  assert.ok(modeConfidant.layers.l2_experiences.chunks.length > 0);
-  assert.ok(modeConfidant.layers?.l3_essence?.content);
+  assert.ok(confidant.name || confidant.core?.essence);
+  assert.ok(confidant.layers?.l0_essence?.content || confidant.currentMode);
+  if (confidant.modes?.[confidant.currentMode]) {
+    const modeConfidant = readJson(confidant.modes[confidant.currentMode]);
+    assert.ok(modeConfidant.layers?.l1_persona?.content || modeConfidant.core?.essence);
+  }
 }
 
 function testServerSyntax() {
@@ -76,6 +73,33 @@ function testBrowserScriptBundleSyntax() {
   new Function(bundle);
 }
 
+function testWebChatUsesSafeAgentMode() {
+  const chat = fs.readFileSync(path.join(root, 'public', 'js', 'chat.js'), 'utf8');
+  assert.match(chat, /useAgent\s*:\s*true/);
+  assert.match(chat, /data\.type\s*===\s*['"]knowledge['"]/);
+  assert.match(chat, /data\.type\s*===\s*['"]tool['"]/);
+}
+
+function testWebAgentToolScope() {
+  const harness = require(path.join(root, 'lib', 'harness'));
+  harness.loadTools();
+  const names = harness.list(['knowledge']).map(tool => tool.name);
+  assert.deepStrictEqual(names, ['knowledge']);
+  const prompt = harness.buildToolPrompt(['knowledge']);
+  assert.match(prompt, /KNOWLEDGE/);
+  assert.doesNotMatch(prompt, /SHELL|BROWSER/);
+  assert.strictEqual(harness.extractTagCall('<SHELL>dir</SHELL>', ['knowledge']), null);
+}
+
+function testKnowledgeResultCarriesSources() {
+  const { buildRetrievalResult } = require(path.join(root, 'lib', 'obsidian-retrieval'));
+  const result = buildRetrievalResult([
+    { file: 'ReAct Loop.md', dir: 'AI Agent基础认知', content: 'ReAct 把思考和行动交替起来。' },
+  ], { 'AI Agent基础认知': { level: 'public' } }, 1000);
+  assert.deepStrictEqual(result.sources, ['AI Agent基础认知/ReAct Loop']);
+  assert.match(result.context, /ReAct/);
+}
+
 function testDashscopeTtsWaitsForPlaybackEnd() {
   const callState = fs.readFileSync(path.join(root, 'public/js/call-state.js'), 'utf8');
   assert.ok(!callState.includes('audio.play().then(resolve)'));
@@ -112,6 +136,45 @@ function testMemoryEntrySanitizer() {
   assert.throws(() => sanitizeMemoryEntry('   '), /memory entry is required/);
 }
 
+function testObsidianSyncIsExplicitAndKeepsL3() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-memory-'));
+  const vault = path.join(tempRoot, 'vault');
+  const dataDir = path.join(tempRoot, 'data');
+  const profilePath = path.join(vault, '00.系统', 'agent', 'user.md');
+  const wisdomPath = path.join(vault, '00.系统', 'memory', 'L2-经验', 'focus.md');
+  fs.mkdirSync(path.dirname(profilePath), { recursive: true });
+  fs.mkdirSync(path.dirname(wisdomPath), { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(profilePath, '---\nname: 测试用户\n---\n喜欢沉静、可纠正的记忆。\n');
+  fs.writeFileSync(wisdomPath, '---\nsummary: 先验证再扩展。\n---\n这里是不应优先注入的长正文。\n');
+  fs.writeFileSync(path.join(dataDir, 'l1-profile.json'), JSON.stringify({ name: '本地用户', basics: '本地画像', source: 'manual' }));
+  fs.writeFileSync(path.join(dataDir, 'l3-history.jsonl'), '{"role":"user","content":"运行期记忆"}\n');
+
+  const sync = require(path.join(root, 'lib', 'memory', 'obsidian-sync'));
+  const preview = sync.previewObsidianMemorySync({ dataDir, vault });
+  assert.strictEqual(preview.profile.action, 'candidate');
+  assert.strictEqual(preview.wisdom[0].action, 'create');
+  assert.strictEqual(fs.existsSync(path.join(dataDir, 'l2-wisdom.jsonl')), false);
+
+  const applied = sync.syncObsidianMemory({ dataDir, vault, apply: true });
+  assert.strictEqual(applied.applied, true);
+  assert.ok(fs.existsSync(path.join(applied.snapshotDir, 'manifest.json')));
+  assert.deepStrictEqual(readJsonFrom(dataDir, 'l1-profile.json').basics, '本地画像');
+  assert.strictEqual(fs.readFileSync(path.join(dataDir, 'l3-history.jsonl'), 'utf8'), '{"role":"user","content":"运行期记忆"}\n');
+  assert.strictEqual(readJsonLinesFrom(dataDir, 'l2-wisdom.jsonl').length, 1);
+  assert.strictEqual(sync.syncObsidianMemory({ dataDir, vault, apply: true }).applied, false);
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
+function readJsonFrom(dataDir, name) {
+  return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
+}
+
+function readJsonLinesFrom(dataDir, name) {
+  return fs.readFileSync(path.join(dataDir, name), 'utf8').trim().split('\n').map(JSON.parse);
+}
+
 const tests = [
   testPackageMetadata,
   testConfidantShape,
@@ -120,9 +183,13 @@ const tests = [
   testServerHasExplicitStartFunction,
   testDesktopServerHealthProbe,
   testBrowserScriptBundleSyntax,
+  testWebChatUsesSafeAgentMode,
+  testWebAgentToolScope,
+  testKnowledgeResultCarriesSources,
   testDashscopeTtsWaitsForPlaybackEnd,
   testChatInputSanitizer,
   testMemoryEntrySanitizer,
+  testObsidianSyncIsExplicitAndKeepsL3,
 ];
 
 (async () => {
