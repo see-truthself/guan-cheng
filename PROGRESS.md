@@ -132,6 +132,39 @@ cli/
 
 ---
 
+## 今日工作（2026-08-15）
+
+### 一句话
+
+39 文件分组落袋为安，v6.0 架构完整 commit，Kimi 遗留 stash 清理完毕。
+
+### 三个核心动作
+
+**1. 工作区 39 文件分组 commit（4 组）**
+- A. Agent 核心骨架（9 文件，+934 行）— agent.js + harness + llm + state + session + preLlmCheck
+- B. 记忆系统重构（10 文件，+1241/-203）— events.jsonl 单一事实源 + recordTurn() + confidant v5.4 六层
+- C. CLI/前端适配（10 文件，+447/-443）— ESM 适配 + useAgent + 状态机
+- D. 知识接入 + 清理（11 文件，+679/-1644）— Obsidian 检索/同步 + 僵尸文件清理
+
+**2. stash@{0} 清理**
+- 提取 daily-brief.txt
+- 对比 AGENTS.md/PROGRESS.md/confidant.json：当前版本已包含所有内容，无需合并
+- `git stash drop` 清掉基于旧结构的 stash
+
+**3. 文档更新**
+- PROGRESS.md 刷新到 8/15：版本 v6.0 + 关键决策 11-12 + 待办更新
+
+### 技术栈
+
+- **Agent 循环**：Think → Plan → Act → Reflect（lib/agent.js）
+- **工具注册表**：harness 模式（_base/browser/shell/knowledge）
+- **记忆管线**：events.jsonl 单一事实源，recordTurn() 核心接口
+- **Obsidian 接入**：检索 + 同步 + 知识库工具
+- **LLM**：StepFun step-1o-turbo-vision（云端）
+- **运行时**：Node.js + ES Modules + Express 5
+
+---
+
 ## 演进历史
 
 ```
@@ -148,7 +181,8 @@ V5      — 多模式架构：核心 + 模式分离（2026-06-29）
 V5.1    — 动态人格组合 + 6 bug 修复 + 模型切换 qwen2.5:3b（2026-07-13）
 V5.2    — System prompt 极简 + 语音链路统一为 StepFun + DashScope（2026-07-17）
 V5.3    — StepFun 云端 LLM + ASR + server.js 精简到 217 行（2026-07-19）
-CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）← 当前
+CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）
+v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian 接入）（2026-08-15）← 当前
 ```
 
 ---
@@ -165,6 +199,8 @@ CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）← 
 8. **版本管理交给 git** — 不手动拷贝 .backup/.old-* 文件
 9. **CLI 先行** — 浏览器是壳，CLI 是家。先把交互跑通，UI 之后挂上去
 10. **终端生命体** — 不是 Logo，是一个住在终端里的小生命（ASCII → Unicode → PNG → Live）
+11. **工作区随时 commit** — 39 文件分组落袋，断电不丢
+12. **Obsidian 接入** — 知识库通过 harness 工具挂入 Agent 循环
 
 ---
 
@@ -184,6 +220,6 @@ CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）← 
 
 ---
 
-> 最后更新：2026-07-26
-> 状态：CLI v0.1.0 已通，终端生命体 UI 已搭，三层记忆已通
+> 最后更新：2026-08-15
+> 状态：v6.0 单智能体架构落地（Agent + Harness + 记忆重构 + Obsidian），stash 已清理，工作区干净
 > 维护者：观澄 + Claude
