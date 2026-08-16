@@ -201,6 +201,98 @@ async function testCliSoulLoopBuildsSharedPersona() {
   assert.match(prompt, /你是观澄，我的伙伴/);
 }
 
+async function testAgentFunctionCallingLoop() {
+  let callCount = 0;
+  let capturedOpts = null;
+  async function* fakeStream(messages, opts) {
+    callCount++;
+    capturedOpts = opts;
+    if (callCount === 1) {
+      yield {
+        choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'knowledge', arguments: '{"input":"观澄是什么"}' } }] } }],
+      };
+    } else {
+      yield { choices: [{ delta: { content: '查过了，观澄是一团墨。' } }] };
+    }
+  }
+
+  const Agent = require(path.join(root, 'lib', 'agent'));
+  const agent = new Agent({
+    dataDir: null,
+    buildSystem: () => '你是观澄。',
+    allowedTools: ['knowledge'],
+    streamFn: fakeStream,
+  });
+
+  const toolCalls = [];
+  const tokens = [];
+  const final = await agent.turn(
+    [{ role: 'user', content: '观澄是什么' }],
+    {
+      onToken: t => tokens.push(t),
+      onToolCall: c => toolCalls.push(c),
+    }
+  );
+
+  assert.strictEqual(callCount, 2);
+  assert.strictEqual(capturedOpts.tools.length, 1);
+  assert.strictEqual(capturedOpts.tools[0].function.name, 'knowledge');
+  assert.deepStrictEqual(toolCalls, [{ name: 'knowledge', input: '观澄是什么' }]);
+  assert.strictEqual(final, '查过了，观澄是一团墨。');
+  assert.deepStrictEqual(tokens, ['查过了，观澄是一团墨。']);
+}
+
+function testHarnessBuildOpenAITools() {
+  const harness = require(path.join(root, 'lib', 'harness'));
+  harness.loadTools();
+  const tools = harness.buildOpenAITools(['knowledge']);
+  assert.strictEqual(tools.length, 1);
+  assert.strictEqual(tools[0].type, 'function');
+  assert.strictEqual(tools[0].function.name, 'knowledge');
+  assert.ok(tools[0].function.parameters.properties.input);
+  const allNames = harness.buildOpenAITools().map(t => t.function.name);
+  assert.deepStrictEqual(allNames.sort(), ['browser', 'knowledge', 'shell']);
+}
+
+function testTokenMeterEstimate() {
+  const { estimateTokens, summarizeMessages } = require(path.join(root, 'lib', 'token-meter'));
+  assert.strictEqual(estimateTokens(''), 0);
+  assert.strictEqual(estimateTokens('你好'), 2);
+  assert.strictEqual(estimateTokens('hello'), 2);
+  const summary = summarizeMessages([
+    { role: 'system', content: '你好' },
+    { role: 'user', content: 'hello' },
+  ]);
+  assert.strictEqual(summary.system, 2);
+  assert.strictEqual(summary.user, 5);
+  assert.strictEqual(summary.totalChars, 7);
+  assert.ok(summary.estTokens >= 3);
+}
+
+function testIntentRouter() {
+  const { classify, allowedToolsFor } = require(path.join(root, 'lib', 'router'));
+  assert.strictEqual(classify('在吗'), 'chat');
+  assert.strictEqual(classify('我最近好累'), 'comfort');
+  assert.strictEqual(classify('帮我查一下今天的天气'), 'query');
+  assert.strictEqual(classify('帮我跑一下测试'), 'execute');
+  assert.strictEqual(classify('你怎么看这个架构'), 'analyze');
+  assert.strictEqual(classify('帮我写一段文案'), 'create');
+  assert.strictEqual(classify('今天做了什么，复盘一下'), 'review');
+  assert.deepStrictEqual(allowedToolsFor('chat'), []);
+  assert.deepStrictEqual(allowedToolsFor('execute'), ['shell', 'browser', 'knowledge']);
+}
+
+function testServerUsesIntentRouter() {
+  const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  const cliSource = fs.readFileSync(path.join(root, 'cli', 'soul', 'loop.js'), 'utf8');
+  assert.match(source, /classify\(userText\)/);
+  assert.match(source, /allowedToolsFor\(intent\)/);
+  assert.match(cliSource, /classify\(userInput\)/);
+  assert.match(cliSource, /allowedToolsFor\(intent\)/);
+  // Web 壳不挂 shell
+  assert.match(source, /filter\(t => t !== 'shell'\)/);
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -227,6 +319,11 @@ const tests = [
   testPersonaPromptUnifiedAcrossEntries,
   testPersonaPromptIncludesModeLayers,
   testCliSoulLoopBuildsSharedPersona,
+  testAgentFunctionCallingLoop,
+  testHarnessBuildOpenAITools,
+  testTokenMeterEstimate,
+  testIntentRouter,
+  testServerUsesIntentRouter,
 ];
 
 (async () => {

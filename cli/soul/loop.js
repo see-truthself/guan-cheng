@@ -12,6 +12,7 @@ const require_ = createRequire(import.meta.url);
 const Agent = require_('../../lib/agent.js');
 const harness = require_('../../lib/harness');
 const { buildPersonaPrompt } = require_('../../lib/persona.js');
+const { classify, allowedToolsFor } = require_('../../lib/router.js');
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // cli/soul/ → 项目根
@@ -80,6 +81,11 @@ export class Soul {
     append(CONVERSATION_LOG, { role: 'user', content: userInput, turn: this.turnCount });
 
     this.messages.push({ role: 'user', content: userInput });
+
+    // 意图路由：按本轮输入动态挂载工具白名单（终端壳可以全量）
+    const intent = classify(userInput);
+    this.agent.allowedTools = allowedToolsFor(intent);
+    console.log(`[router] ${String(userInput).slice(0, 24)} → ${intent} [${this.agent.allowedTools.join(', ') || '无工具'}]`);
 
     // 委托给 Agent 循环
     const finalResponse = await this.agent.turn([...this.messages], {

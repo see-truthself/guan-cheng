@@ -22,6 +22,7 @@ data/l1-profile.json
 data/l2-wisdom.jsonl
 data/l3-history.jsonl
 data/events.jsonl
+data/token-usage.jsonl
 data/memory/
 data/sessions/
 data/state.json

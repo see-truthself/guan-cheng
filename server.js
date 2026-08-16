@@ -8,6 +8,7 @@ const { fileTypeFromBuffer } = require('file-type');
 const obsidianRetrieval = require('./lib/obsidian-retrieval.js');
 const Agent = require('./lib/agent.js');
 const { buildPersonaPrompt } = require('./lib/persona.js');
+const { classify, allowedToolsFor } = require('./lib/router.js');
 
 const app = express();
 
@@ -112,9 +113,6 @@ app.post('/api/asr', async (req, res) => {
     });
 
     console.log(`ASR 转码完成: ${pcmBuffer.length} bytes pcm_s16le`);
-
-    // 写入调试文件
-    try { require('fs').appendFileSync('asr-debug.log', `[${new Date().toISOString()}] ASR 转码完成: ${pcmBuffer.length} bytes\n`); } catch (e) {}
 
     // 构造官方 JSON 请求体
     const base64Pcm = pcmBuffer.toString('base64');
@@ -331,10 +329,15 @@ app.post('/api/chat', async (req, res) => {
       // ── Agent 模式 ──
       const baseSystem = buildSystemPrompt('', '', stateBlock, userText, l4Block);
 
+      // 意图路由：按输入挂载工具白名单；Web 壳不挂 shell（shell 属于终端壳）
+      const intent = classify(userText);
+      const allowedTools = allowedToolsFor(intent).filter(t => t !== 'shell');
+      console.log(`[router] ${userText.slice(0, 24)} → ${intent} [${allowedTools.join(', ') || '无工具'}]`);
+
       const agent = new Agent({
         dataDir: null,
         buildSystem: () => baseSystem,
-        allowedTools: ['knowledge'],
+        allowedTools,
       });
 
       fullResponse = await agent.turn(messages.slice(-20), {
