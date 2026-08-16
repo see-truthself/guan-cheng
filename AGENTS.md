@@ -9,6 +9,7 @@
 ```bash
 npm start           # 启动 Web 服务 (port 3000)
 npm run smoke       # 烟测（无网络依赖，受限环境下也可跑）
+npm run maintain    # 记忆维护：distill | dedupe | archive | reflect | report | health | all
 node server.js      # 直接启动
 guan-cheng          # CLI 模式（需在 cli/ 下 npm link）
 npm run desktop     # Electron 桌面壳
@@ -20,9 +21,12 @@ npm run desktop     # Electron 桌面壳
 |------|------|
 | `server.js` | Web 后端：SSE 聊天 / ASR / TTS（503 行） |
 | `lib/persona.js` | 统一人格/系统提示词构造（server + CLI 共用，唯一人设来源） |
-| `lib/agent.js` | Agent 循环核心（ReAct，XML 标签工具调用，Phase 1 换函数调用） |
+| `lib/agent.js` | Agent 循环核心（ReAct + OpenAI 原生 function calling） |
+| `lib/router.js` | 意图路由：七类规则分类 → 工具白名单 |
+| `lib/token-meter.js` | token 用量估算与记录（data/token-usage.jsonl） |
+| `lib/maintain.js` | 记忆维护：蒸馏/去重/归档/token 周报/体检/反思 |
 | `lib/harness/` | 工具注册表：knowledge / shell / browser |
-| `lib/llm.js` | StepFun LLM 客户端（已具备 tool_calls 流式支持） |
+| `lib/llm.js` | StepFun LLM 客户端（streamChat / streamRaw / complete，统一 token 埋点） |
 | `lib/memory/index.js` | 三层记忆：L1 画像 / L2 经验 / L3 对话 + BM25 召回 |
 | `lib/memory/obsidian-sync.js` | Obsidian 记忆同步（preview → apply） |
 | `lib/obsidian-retrieval.js` | Obsidian 知识检索（L4） |
@@ -35,6 +39,7 @@ npm run desktop     # Electron 桌面壳
 | `data/modes/*/confidant.json` | 各模式人设覆盖层 |
 | `desktop/main.js` | Electron 桌面壳入口 |
 | `scripts/smoke-test.js` | 烟测（验证入口，改内核必须过烟测） |
+| `scripts/maintain.js` | 记忆维护 CLI（npm run maintain，幂等，支持 --dry-run） |
 
 ## 注意
 

@@ -3,6 +3,12 @@
   "maxBudget": 2000,
   "defaultMaxFiles": 2,
   "directories": {
+    "观澄/反思": {
+      "level": "public",
+      "description": "观澄自己的反思笔记（maintain reflect 生成），可自由检索",
+      "maxFiles": 2,
+      "maxChars": 2000
+    },
     "L4-个人思考": {
       "level": "public",
       "description": "个人思考，可自由检索引用",

@@ -39,9 +39,12 @@ npm.cmd run desktop # Electron 桌面壳
 
 内核 lib/（CLI + Web + Desktop 共用）：
   ├─ lib/persona.js          统一人格/系统提示词构造（六层 + 模式层 + 记忆 + warm-up）
-  ├─ lib/agent.js            Agent 循环核心（ReAct，工具走 harness 注册表）
+  ├─ lib/agent.js            Agent 循环核心（ReAct + OpenAI 原生 function calling）
+  ├─ lib/router.js           意图路由：七类规则分类 → 工具白名单（省 token 第一跳）
+  ├─ lib/token-meter.js      token 用量估算与记录（data/token-usage.jsonl）
+  ├─ lib/maintain.js         记忆维护：蒸馏/去重/归档/token 周报/体检/反思（L4 回流）
   ├─ lib/harness/            工具注册表（knowledge / shell / browser）
-  ├─ lib/llm.js              StepFun LLM 客户端（已具备 tool_calls 流式支持，待接线）
+  ├─ lib/llm.js              StepFun LLM 客户端（streamChat / streamRaw / complete，统一 token 埋点）
   ├─ lib/memory/             三层记忆：L1 画像 / L2 经验 / L3 对话（events.jsonl 单一事实源 + BM25 召回 + Obsidian 同步）
   ├─ lib/state.js            关系状态
   ├─ lib/session.js          会话 warm-up
@@ -61,7 +64,11 @@ server.js（503 行）
 
 **记忆**：`lib/memory/index.js`。`events.jsonl` 是单一事实源（只追加），`l1-profile.json` / `l2-wisdom.jsonl` 为权威数据，`l3-history.jsonl` 是兼容缓存。召回走 `recall()` 按字符预算分层填充（L1 ≤300、L2 ≤300、L3 占剩余预算，BM25 半衰期 14 天）。Obsidian 同步走 `lib/memory/obsidian-sync.js`（先 preview 后 apply）。运行时数据全部 gitignore，不入库。
 
-**Agent 循环**：`lib/agent.js`，最多 8 步，同工具同参数连续 3 次强制停止。工具调用目前是 XML 标签（`<KNOWLEDGE>...</KNOWLEDGE>`）；`lib/llm.js` 已有 tool_calls 流式支持，Phase 1 切换为函数调用。
+**Agent 循环**：`lib/agent.js`，OpenAI 原生 function calling（`tool_calls`），最多 8 步，同组工具调用连续 3 次强制停止，工具结果截断 2000 字符。工具白名单由 `lib/router.js` 按意图挂载：Web 壳不挂 shell，终端壳可全量。
+
+**token 可观测**：`lib/token-meter.js` 在 llm.js 三个入口统一埋点，估算规则为中文 0.8 token/字、其余 1 token/4 字符，记录到 `data/token-usage.jsonl`。周报看 `npm run maintain report`。
+
+**记忆维护**：`npm run maintain`（幂等，支持 `--dry-run`）——distill 会话蒸馏（信号词规则，零 token 成本）、dedupe L2 去重、archive events 按月归档、reflect 反思笔记写入 Obsidian（L4 回流）、report token 周报、health 体检。定时任务直接调 `all`。
 
 **ASR**：前端 MediaRecorder 录音（webm/opus）→ base64 → POST /api/asr → StepFun stepaudio-2.5-asr-stream → 返回文字。替代浏览器 Web Speech API。根因备忘见 [docs/ops-notes.md](docs/ops-notes.md)。
 

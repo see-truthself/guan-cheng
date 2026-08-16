@@ -184,7 +184,8 @@ V5.2    — System prompt 极简 + 语音链路统一为 StepFun + DashScope（2
 V5.3    — StepFun 云端 LLM + ASR + server.js 精简到 217 行（2026-07-19）
 CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）
 v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian 接入）（2026-08-15）
-v6.1    — Phase 0 止血：persona 统一、运行时数据移出 git、文档说实话（2026-08-16）← 当前
+v6.1    — Phase 0 止血：persona 统一、运行时数据移出 git、文档说实话（2026-08-16）
+v6.2    — Phase 1 内核：函数调用 + token 观测 + 意图路由 + maintain 维护脚本 + 反思笔记（2026-08-16）← 当前
 ```
 
 ---
@@ -214,11 +215,12 @@ v6.1    — Phase 0 止血：persona 统一、运行时数据移出 git、文档
 
 - [x] persona 统一：server + CLI 共用 `lib/persona.js`，烟测覆盖（Phase 0 完成）
 - [x] 运行时数据移出 git（events/l1/l2/l3/state/sessions）
-- [ ] 函数调用替换 XML 标签工具调用（lib/llm.js tool_calls 已支持，接线 lib/agent.js）
-- [ ] 意图路由：轻量分类（闲聊/分析/执行/创作/复盘）→ 按类挂载工具/技能白名单
-- [ ] token 可观测：每次请求记录 prompt 构成与用量
-- [ ] 记忆自动蒸馏脚本（会话 → L2 → L3）+ L2 去重 + token 周报（npm run maintain）
-- [ ] 观澄反思笔记（写 Obsidian，作 L4 回流）
+- [x] 函数调用替换 XML 标签工具调用（lib/agent.js 原生 tool_calls，结果截断 2000 字符）
+- [x] 意图路由：七类规则分类（闲聊/情感/分析/执行/创作/复盘/查询）→ 工具白名单，Web 壳不挂 shell
+- [x] token 可观测：lib/token-meter.js 三入口埋点 → data/token-usage.jsonl
+- [x] 记忆维护脚本：`npm run maintain`（distill 蒸馏 / dedupe 去重 / archive 归档 / report 周报 / health 体检 / reflect 反思）
+- [x] 观澄反思笔记：maintain reflect 写 Obsidian `观澄/反思/`，已接入检索配置（L4 回流）
+- [x] 真实链路联调：function calling 端到端验证通过（路由 query → browser tool_calls → 结果回注 → 自然回复）
 - [ ] Electron 工作台升级（托盘 / 全局唤醒 / 通知）
 - [ ] 平台化：orchestrator + 并列 agent + 子 agent 委托协议
 

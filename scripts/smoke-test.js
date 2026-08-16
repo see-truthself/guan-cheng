@@ -293,6 +293,75 @@ function testServerUsesIntentRouter() {
   assert.match(source, /filter\(t => t !== 'shell'\)/);
 }
 
+function testMaintainDistillDedupeArchive() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-maintain-'));
+  const dataDir = path.join(tempRoot, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const memory = require(path.join(root, 'lib', 'memory'));
+  const maintain = require(path.join(root, 'lib', 'maintain'));
+
+  const now = Date.now();
+  const lines = [
+    JSON.stringify({ id: 'a', timestamp: now - 3600000, type: 'conversation', role: 'user', content: '记住，我喜欢吃面。' }),
+    JSON.stringify({ id: 'b', timestamp: now - 7200000, type: 'conversation', role: 'assistant', content: '好，我记住了。' }),
+    JSON.stringify({ id: 'c', timestamp: now - 60 * 86400000, type: 'conversation', role: 'user', content: '六十天前的旧话。' }),
+  ];
+  fs.writeFileSync(path.join(dataDir, 'events.jsonl'), `${lines.join('\n')}\n`);
+
+  // dry-run 蒸馏：只有信号句成为候选
+  const dry = maintain.distill(dataDir, { days: 7, dryRun: true });
+  assert.strictEqual(dry.candidates.length, 1);
+  assert.match(dry.candidates[0].content, /喜欢吃面/);
+
+  // 真实蒸馏 → L2 创建；再次蒸馏 → duplicate
+  const real = maintain.distill(dataDir, { days: 7 });
+  assert.strictEqual(real.proposed, 1);
+  const again = maintain.distill(dataDir, { days: 7 });
+  assert.strictEqual(again.duplicates, 1);
+
+  // 手动注入同指纹重复 → dedupe supersede
+  const l2Lines = fs.readFileSync(path.join(dataDir, 'l2-wisdom.jsonl'), 'utf8')
+    .trim().split('\n').map(JSON.parse);
+  const dupLine = { ...l2Lines[0], id: 'dup-1', createdAt: l2Lines[0].createdAt + 1000 };
+  fs.appendFileSync(path.join(dataDir, 'l2-wisdom.jsonl'), `${JSON.stringify(dupLine)}\n`);
+  const ded = maintain.dedupe(dataDir, {});
+  assert.strictEqual(ded.superseded, 1);
+
+  // 归档：60 天前的事件按月归档
+  const arch = maintain.archiveEvents(dataDir, { days: 30 });
+  assert.strictEqual(arch.archived, 1);
+  assert.strictEqual(arch.kept, 2);
+  const archiveFiles = fs.readdirSync(path.join(dataDir, 'archive'));
+  assert.strictEqual(archiveFiles.length, 1);
+  assert.ok(archiveFiles[0].startsWith('events-'));
+
+  // 体检
+  const health = maintain.healthCheck(dataDir);
+  assert.strictEqual(health.l2Active, 1);
+  assert.strictEqual(health.l2Superseded, 1);
+  assert.strictEqual(health.eventsCount, 2);
+
+  // token 报告（无记录）
+  assert.match(maintain.buildTokenReport(dataDir, 7), /暂无 token 用量记录/);
+
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
+function testMaintainWriteReflection() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-reflect-'));
+  const vault = path.join(tempRoot, 'vault');
+  const maintain = require(path.join(root, 'lib', 'maintain'));
+  const w = maintain.writeReflection({ vault, text: '今天聊了架构。' });
+  assert.ok(fs.existsSync(w.file));
+  const content = fs.readFileSync(w.file, 'utf8');
+  assert.match(content, /观澄, 反思/);
+  assert.match(content, /今天聊了架构/);
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -324,6 +393,8 @@ const tests = [
   testTokenMeterEstimate,
   testIntentRouter,
   testServerUsesIntentRouter,
+  testMaintainDistillDedupeArchive,
+  testMaintainWriteReflection,
 ];
 
 (async () => {
