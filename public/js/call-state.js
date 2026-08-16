@@ -514,6 +514,15 @@ let ttsQueue      = [];
 let ttsPlaying    = false;
 let currentAudio  = null;
 
+// ===== 打断（barge-in）— 观澄说话时监听用户开口 =====
+let bargeStream = null;
+let bargeAudioCtx = null;
+let bargeAnalyser = null;
+let bargeRaf = null;
+let bargeArmedAt = 0;
+const BARGE_THRESHOLD = 0.06;  // 用户开口的 RMS 阈值（0-1），越大越不敏感，可按需调
+const BARGE_SETTLE_MS = 300;   // 说话开始后 N 毫秒内不触发，让回声消除稳定，避免观澄自己打断自己
+
 const STATE_CLASSES = {
   IDLE: 'state-idle', LISTENING: 'state-listening',
   PROCESSING: 'state-processing', SPEAKING: 'state-speaking'
@@ -531,6 +540,8 @@ function setCallState(state) {
   callStatus.textContent = STATE_TEXT[state];
   // 同步 Mini 墨迹状态
   miniInkState = state;
+  // 状态驱动打断监听：SPEAKING 武装，其余状态解除
+  if (state === 'SPEAKING') armBargeIn(); else disarmBargeIn();
 }
 
 let audioUnlocked = false;
@@ -661,18 +672,14 @@ function hangup() {
 function startListening() {
   console.log('🔊 startListening 调用 callState:', callState, 'isRecording:', isRecording);
 
-  // 刚从 SPEAKING 转过来 → 允许过渡到 LISTENING
-  if (callState === 'SPEAKING') {
-    setCallState('LISTENING');
-  }
-  if (callState === 'PROCESSING') {
-    stopSpeaking(); ttsQueue = []; ttsPlaying = false;
-    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+  // 打断/结束场景：观澄在说或在想，用户要开口 → 先彻底停掉正在播的音频，再过渡到倾听
+  if (callState === 'SPEAKING' || callState === 'PROCESSING') {
+    stopSpeaking();
     setCallState('LISTENING');
   }
   if (callState !== 'IDLE' && callState !== 'LISTENING') return;
 
-  // 如果已经在录，先停掉
+  // 如果已经在录，先停掉（防重入）
   if (isRecording) {
     stopRecording();
     return;
@@ -706,6 +713,64 @@ function stopSpeaking() {
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   ttsQueue = []; ttsPlaying = false;
   stopSilenceTimer();
+}
+
+// =================================================================
+//  打断（barge-in）— 观澄说话时监听用户开口，一开口就停下听
+// =================================================================
+function armBargeIn() {
+  disarmBargeIn();
+  bargeArmedAt = Date.now();
+  if (!navigator.mediaDevices?.getUserMedia) return;
+
+  navigator.mediaDevices.getUserMedia({
+    audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true, noiseSuppression: true }
+  }).then(stream => {
+    if (callState !== 'SPEAKING') { stream.getTracks().forEach(t => t.stop()); return; }
+    bargeStream = stream;
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) { stream.getTracks().forEach(t => t.stop()); bargeStream = null; return; }
+    bargeAudioCtx = new Ctx();
+    const src = bargeAudioCtx.createMediaStreamSource(stream);
+    bargeAnalyser = bargeAudioCtx.createAnalyser();
+    bargeAnalyser.fftSize = 512;
+    src.connect(bargeAnalyser);
+
+    const data = new Uint8Array(bargeAnalyser.fftSize);
+    const check = () => {
+      if (callState !== 'SPEAKING' || !bargeAnalyser) { disarmBargeIn(); return; }
+      // 说话刚开始的窗口内不触发，让回声消除稳定，避免观澄自己打断自己
+      if (Date.now() - bargeArmedAt < BARGE_SETTLE_MS) { bargeRaf = requestAnimationFrame(check); return; }
+      bargeAnalyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / data.length);
+      if (rms > BARGE_THRESHOLD) {
+        const streamToRecord = bargeStream;
+        bargeStream = null; bargeAnalyser = null;
+        if (bargeAudioCtx) { try { bargeAudioCtx.close(); } catch (e) {} bargeAudioCtx = null; }
+        if (bargeRaf) { cancelAnimationFrame(bargeRaf); bargeRaf = null; }
+        interruptForUser(streamToRecord);
+        return;
+      }
+      bargeRaf = requestAnimationFrame(check);
+    };
+    bargeRaf = requestAnimationFrame(check);
+  }).catch(() => { /* 无麦克风权限则无打断能力，静默降级 */ });
+}
+
+function disarmBargeIn() {
+  if (bargeRaf) { cancelAnimationFrame(bargeRaf); bargeRaf = null; }
+  if (bargeAudioCtx) { try { bargeAudioCtx.close(); } catch (e) {} bargeAudioCtx = null; }
+  bargeAnalyser = null;
+  if (bargeStream) { bargeStream.getTracks().forEach(t => t.stop()); bargeStream = null; }
+}
+
+function interruptForUser(stream) {
+  console.log('🖐️ 打断：用户开口');
+  stopSpeaking();                // 停当前音频 + 清队列
+  setCallState('LISTENING');
+  startVoiceRecording(stream);   // 复用现成的流，直接录用户的话
 }
 
 function setProcessing() { stopRecording(); setCallState('PROCESSING'); }
@@ -800,14 +865,17 @@ async function sendProactiveMessage() {
 
 let recLog = []; // 保留用于诊断
 
-async function startVoiceRecording() {
+async function startVoiceRecording(existingStream) {
   if (isRecording) return;
 
   try {
-    // 请求麦克风权限
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true }
-    });
+    // 打断时复用现成的流，否则请求新的麦克风权限
+    let stream = existingStream || null;
+    if (!stream) {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { sampleRate: 16000, channelCount: 1, echoCancellation: true }
+      });
+    }
     recordingStream = stream;
 
     // 创建 MediaRecorder（webm 格式）

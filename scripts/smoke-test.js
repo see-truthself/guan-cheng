@@ -473,6 +473,19 @@ function testServerVoiceModeConstraint() {
   assert.match(src, /录音过短或为空/);
 }
 
+function testCallStateBargeIn() {
+  const src = fs.readFileSync(path.join(root, 'public', 'js', 'call-state.js'), 'utf8');
+  assert.match(src, /function armBargeIn/);
+  assert.match(src, /function interruptForUser/);
+  assert.match(src, /BARGE_THRESHOLD/);
+  // 状态驱动：SPEAKING 武装打断，其余解除
+  assert.match(src, /state === 'SPEAKING'\) armBargeIn\(\)/);
+  // startListening 在 SPEAKING/PROCESSING 先停音频（修边播边录的竞态）
+  assert.match(src, /stopSpeaking\(\);\s*\n\s*setCallState\('LISTENING'\)/);
+  // 打断时复用现成的麦克风流，避免二次请求
+  assert.match(src, /function startVoiceRecording\(existingStream\)/);
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -511,6 +524,7 @@ const tests = [
   testStripMarkdownForSpeech,
   testCallStateTtsNoReferenceError,
   testServerVoiceModeConstraint,
+  testCallStateBargeIn,
 ];
 
 (async () => {
