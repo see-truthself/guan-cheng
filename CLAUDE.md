@@ -6,13 +6,22 @@ This file provides guidance when working with this project.
 
 观澄智能交互体。不是阿良角色复刻，也不是通用 AI 助手，而是观澄自己的数字存在：宣纸上的一团墨，日常用于陪伴、思维陪练、写作反馈和英语口语练习。
 
+长期路线（分阶段，勿跳步）：
+
+1. **内核**：单智能体循环 + 分层记忆 + 工具/技能路由 + token 可观测
+2. **交互壳**：Web 聊天/通话 → Electron 工作台 → 终端 REPL
+3. **平台化**：观澄作为 orchestrator 指挥并列专项 agent（含子 agent）
+
+平台化路线详见 [docs/guancheng-platform-roadmap.md](docs/guancheng-platform-roadmap.md)。
+
 ## 常用命令
 
 ```bash
-npm.cmd start       # Windows PowerShell 推荐
-npm start           # 其他 shell
-npm.cmd run smoke   # 最小烟测
+npm.cmd start       # Windows PowerShell 推荐：Web 服务 (port 3000)
+npm.cmd run smoke   # 烟测（无网络依赖，沙箱环境下也能跑）
 node server.js      # 直接启动服务
+guan-cheng          # CLI 模式（需在 cli/ 下 npm link）
+npm.cmd run desktop # Electron 桌面壳
 ```
 
 项目暂无 lint/build 流程。当前验证入口是 `scripts/smoke-test.js`。
@@ -20,14 +29,27 @@ node server.js      # 直接启动服务
 ## 架构
 
 ```text
-浏览器 public/index.html（宣纸水墨 UI）
-  ├─ 通话模式：MediaRecorder -> /api/asr -> /api/chat SSE -> TTS queue
-  ├─ 聊天模式：textarea -> /api/chat SSE
-  └─ 墨迹 Canvas：随状态变化
+三个壳（共用同一内核）：
+  Web      public/index.html（宣纸水墨 UI）
+             ├─ 通话模式：MediaRecorder -> /api/asr -> /api/chat SSE -> TTS queue
+             ├─ 聊天模式：textarea -> /api/chat SSE
+             └─ 墨迹 Canvas：随状态变化
+  CLI      cli/cli.js -> cli/soul/loop.js（ESM 适配器，委托内核）
+  Desktop  desktop/main.js（Electron，加载本地服务）
 
-server.js（217 行）
-  ├─ StepFun 云端 LLM（step-1o-turbo-vision）
-  ├─ /api/chat，SSE 流式对话
+内核 lib/（CLI + Web + Desktop 共用）：
+  ├─ lib/persona.js          统一人格/系统提示词构造（六层 + 模式层 + 记忆 + warm-up）
+  ├─ lib/agent.js            Agent 循环核心（ReAct，工具走 harness 注册表）
+  ├─ lib/harness/            工具注册表（knowledge / shell / browser）
+  ├─ lib/llm.js              StepFun LLM 客户端（已具备 tool_calls 流式支持，待接线）
+  ├─ lib/memory/             三层记忆：L1 画像 / L2 经验 / L3 对话（events.jsonl 单一事实源 + BM25 召回 + Obsidian 同步）
+  ├─ lib/state.js            关系状态
+  ├─ lib/session.js          会话 warm-up
+  └─ lib/obsidian-retrieval.js  Obsidian 知识检索（L4）
+
+server.js（503 行）
+  ├─ StepFun 云端 LLM
+  ├─ /api/chat，SSE 流式对话（Agent 模式，allowedTools: [knowledge]）
   ├─ /api/asr，StepFun 语音识别（前端 base64 JSON 传输）
   ├─ /api/dashscope-tts，DashScope CosyVoice 声音复刻
   └─ /api/health，健康检查
@@ -35,22 +57,22 @@ server.js（217 行）
 
 ## 关键设计
 
-**系统提示词**：`buildSystemPrompt()` 从 `data/confidant.json` 读取核心身份（essence/nature）和分寸红线（L3），不在代码里硬编码人设。
+**系统提示词**：`lib/persona.js` 的 `buildPersonaPrompt()` 统一构造，server 与 CLI 共用，人设不硬编码在代码里。从 `data/confidant.json` 读六层（essence / nature / persona / emotion / time / discipline / boundary），支持 `data/modes/<mode>/confidant.json` 模式覆盖；模式专属层支持 `content` 直出和 `chunks` 关键词检索两种形态。
 
-**记忆**：当前只有 localStorage（关浏览器全忘），持久化待实现。confidant.json 保留 core + L3 红线。
+**记忆**：`lib/memory/index.js`。`events.jsonl` 是单一事实源（只追加），`l1-profile.json` / `l2-wisdom.jsonl` 为权威数据，`l3-history.jsonl` 是兼容缓存。召回走 `recall()` 按字符预算分层填充（L1 ≤300、L2 ≤300、L3 占剩余预算，BM25 半衰期 14 天）。Obsidian 同步走 `lib/memory/obsidian-sync.js`（先 preview 后 apply）。运行时数据全部 gitignore，不入库。
 
-**ASR**：前端 MediaRecorder 录音（webm/opus）→ base64 → POST /api/asr → StepFun stepaudio-2.5-asr-stream → 返回文字。替代浏览器 Web Speech API。
+**Agent 循环**：`lib/agent.js`，最多 8 步，同工具同参数连续 3 次强制停止。工具调用目前是 XML 标签（`<KNOWLEDGE>...</KNOWLEDGE>`）；`lib/llm.js` 已有 tool_calls 流式支持，Phase 1 切换为函数调用。
 
-**TTS**：DashScope CosyVoice 声音复刻（阿里云百炼），Python 3.12 + dashscope SDK。按句切分，完整句子立即排队播放。
+**ASR**：前端 MediaRecorder 录音（webm/opus）→ base64 → POST /api/asr → StepFun stepaudio-2.5-asr-stream → 返回文字。替代浏览器 Web Speech API。根因备忘见 [docs/ops-notes.md](docs/ops-notes.md)。
 
-**通话状态机**：
+**TTS**：DashScope CosyVoice 声音复刻（阿里云百炼）。按句切分，完整句子立即排队播放，`done` 标志防双重触发。
 
-`IDLE -> LISTENING -> PROCESSING -> SPEAKING -> LISTENING`
+**通话状态机**：`IDLE -> LISTENING -> PROCESSING -> SPEAKING -> LISTENING`
 
 ## 注意
 
 - Express 5.x，不是 4.x。
 - `.env` / `.env.local` 已 gitignore，密钥只放本地环境变量。
 - `public/index.html` 已经偏大，继续加功能前优先拆分。
-- 不主动提交 git，除非观澄明确要求。
-- 僵尸文件（.backup/.clean/.old-*）已清理，版本管理交给 git。
+- 提交时机：一个可验证的步骤完成后提交一次；运行时数据（events/l1/l2/l3/state/sessions）不入 git。
+- 环境事实（ffmpeg 路径、Node 版本等）记在 [docs/ops-notes.md](docs/ops-notes.md)，改环境就更新它。

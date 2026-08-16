@@ -900,8 +900,18 @@ async function sendToASR(blob) {
   }
 
   const result = await res.json();
-  console.log(`🎤 ASR 结果: "${result.text}"`);
-  return result.text;
+  let text = (result.text || '').trim();
+  console.log(`🎤 ASR 结果: "${text}"`);
+
+  // 过滤无效识别：过短、明显乱码、无意义重复
+  const isGarbage = !text || text.length < 2 ||
+    /(.)\1{4,}/.test(text) ||            // 同一字重复 5+ 次
+    /[^\u4e00-\u9fff\u3000-\u303f\uff00-\uffefa-zA-Z0-9\s，。！？、；：""''…—\-\.,\?!;:\u2018\u2019\u201c\u201d]/.test(text); // 含大量生僻/乱码字符
+  if (isGarbage) {
+    console.warn(`🎤 ASR 过滤乱码: "${text}"`);
+    text = '';
+  }
+  return text;
 }
 
 function addSubtitle(role, text) {
@@ -1073,8 +1083,8 @@ function playNextTTS() {
   playDashScopeTTS(text).catch(e => {
     console.warn('⚠️ DashScope TTS 失败:', e.message);
   }).finally(() => {
-    // 音频播完后 → 释放锁 → 检查队列
     ttsPlaying = false;
+    // 只有队列里还有东西时才继续播；避免重复触发
     if (ttsQueue.length > 0) {
       setTimeout(() => playNextTTS(), 150);
     }
@@ -1090,7 +1100,12 @@ function playDashScopeTTS(text) {
   return new Promise((resolve, reject) => {
     const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
     if (!cleanText.trim() || cleanText.length < 2) { resolve(); return; }
-    const timeout = setTimeout(() => { reject(new Error('timeout 30s')); }, 30000);
+    const timeout = setTimeout(() => { 
+      if (!done) {
+        stopAudio();
+        reject(new Error('timeout 30s'));
+      }
+    }, 30000);
 
     fetch('/api/dashscope-tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1117,6 +1132,13 @@ function playDashScopeTTS(text) {
         URL.revokeObjectURL(url);
         if (currentAudio === audio) currentAudio = null;
       };
+      const stopAudio = () => {
+        if (done) return;
+        done = true;
+        audio.pause();
+        audio.src = '';
+        cleanup();
+      };
       audio.onended = () => {
         if (done) return;
         done = true;
@@ -1126,13 +1148,13 @@ function playDashScopeTTS(text) {
       audio.onerror = (e) => {
         if (done) return;
         done = true;
-        cleanup();
+        stopAudio();
         reject(new Error('audio play error'));
       };
       audio.play().catch(e => {
         if (done) return;
         done = true;
-        cleanup();
+        stopAudio();
         reject(new Error('play() rejected: ' + e.message));
       });
     })

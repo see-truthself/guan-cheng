@@ -8,8 +8,9 @@
 
 ## 项目定位
 
-**观澄是一个单智能体——能自主思考、自主行动、自我反思。**
-**不做多智能体。不做面孔系统。不玩 LangGraph。**
+**观澄是一个能自主思考、自主行动、自我反思的存在。**
+**路线：先单智能体内核（记忆 / 工具 / 省 token），后多壳（Web → Electron 工作台 → 终端），最后平台化（观澄 orchestrator + 并列专项 agent）。**
+**不用 LangGraph——编排由观澄自己完成，agent 复用同一内核实例化。**
 
 ```
 观澄（单智能体）
@@ -47,7 +48,7 @@
 2. **Prompt 极简** — 只写行为规则，灵魂来自 confidant.json 数据
 3. **云端优先** — StepFun 全链路（LLM + ASR），不再依赖本地 Ollama
 4. **不堆代码** — server.js 从 509 行精简到 217 行，能删就删
-5. **不主动提交 git** — 除非观澄明确要求
+5. **按可验证步骤提交 git** — 一个步骤完成且烟测通过就提交一次；运行时数据不入库
 
 ---
 
@@ -182,7 +183,8 @@ V5.1    — 动态人格组合 + 6 bug 修复 + 模型切换 qwen2.5:3b（2026-0
 V5.2    — System prompt 极简 + 语音链路统一为 StepFun + DashScope（2026-07-17）
 V5.3    — StepFun 云端 LLM + ASR + server.js 精简到 217 行（2026-07-19）
 CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）
-v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian 接入）（2026-08-15）← 当前
+v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian 接入）（2026-08-15）
+v6.1    — Phase 0 止血：persona 统一、运行时数据移出 git、文档说实话（2026-08-16）← 当前
 ```
 
 ---
@@ -201,17 +203,24 @@ v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian
 10. **终端生命体** — 不是 Logo，是一个住在终端里的小生命（ASCII → Unicode → PNG → Live）
 11. **工作区随时 commit** — 39 文件分组落袋，断电不丢
 12. **Obsidian 接入** — 知识库通过 harness 工具挂入 Agent 循环
+13. **路线升级（v6.1）** — 从"只做单智能体"升级为"内核 → 多壳 → 平台化"：先跑通单循环，多 agent 复用同一内核实例化；观澄永远是对外唯一面孔，编排对他隐身
+14. **人设唯一来源** — 人设只写在 confidant.json / 模式 confidant，代码禁止硬编码第二套人格（lib/persona.js 统一构造，server + CLI 共用）
 
 ---
 
 ## 待办
 
-### 当前 Sprint
-- [ ] 完善 ReAct Loop（goal/turn/time/proactive 四种模式）
-- [ ] 向量检索接入 L3（nomic-embed-text → NumPy 余弦相似度）
-- [ ] 情绪引擎（状态衰减 + 触发阈值）
-- [ ] MCP 接入（Phase 2）
-- [ ] Web UI 挂回 CLI 内核
+### 当前 Sprint（Phase 1 内核）
+
+- [x] persona 统一：server + CLI 共用 `lib/persona.js`，烟测覆盖（Phase 0 完成）
+- [x] 运行时数据移出 git（events/l1/l2/l3/state/sessions）
+- [ ] 函数调用替换 XML 标签工具调用（lib/llm.js tool_calls 已支持，接线 lib/agent.js）
+- [ ] 意图路由：轻量分类（闲聊/分析/执行/创作/复盘）→ 按类挂载工具/技能白名单
+- [ ] token 可观测：每次请求记录 prompt 构成与用量
+- [ ] 记忆自动蒸馏脚本（会话 → L2 → L3）+ L2 去重 + token 周报（npm run maintain）
+- [ ] 观澄反思笔记（写 Obsidian，作 L4 回流）
+- [ ] Electron 工作台升级（托盘 / 全局唤醒 / 通知）
+- [ ] 平台化：orchestrator + 并列 agent + 子 agent 委托协议
 
 ### 设计待办
 - [ ] 提供高质量精灵 PNG（64×64，8色调色板）
@@ -220,6 +229,6 @@ v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian
 
 ---
 
-> 最后更新：2026-08-15
-> 状态：v6.0 单智能体架构落地（Agent + Harness + 记忆重构 + Obsidian），stash 已清理，工作区干净
+> 最后更新：2026-08-16
+> 状态：v6.1 Phase 0 止血完成（persona 统一 + 工作区净化），进入 Phase 1 内核
 > 维护者：观澄 + Claude

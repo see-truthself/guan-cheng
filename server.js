@@ -7,6 +7,7 @@ const { spawn } = require('child_process');
 const { fileTypeFromBuffer } = require('file-type');
 const obsidianRetrieval = require('./lib/obsidian-retrieval.js');
 const Agent = require('./lib/agent.js');
+const { buildPersonaPrompt } = require('./lib/persona.js');
 
 const app = express();
 
@@ -55,22 +56,20 @@ const { preLlmCheck } = require('./lib/preLlmCheck.js');
 const session = require('./lib/session.js');
 const DATA_DIR = path.join(__dirname, 'data');
 
-// ===== System Prompt（六层分层版）=====
+// ===== System Prompt（统一人格构造）=====
 function buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userQuery = '', l4Block = '') {
-  const layers = confidant?.layers || {};
-  const l0 = layers.l0_essence?.content || '观澄是一个存在。';
-  const l1 = layers.l1_nature?.content || '';
-  const l2 = layers.l2_persona?.content || '';
-  const l3 = emotionBlock || layers.l3_emotion?.content || '';
-  const l3_5 = stateBlock || '';
-  const l4 = timeBlock || layers.l4_time?.content || '';
-  const l5 = layers.l5_discipline?.content || '';
-  const l6 = layers.l6_boundary?.content || '';
-  const memCtx = memory.recall(DATA_DIR, userQuery, { maxChars: 1200, l3Limit: 10 });
-  const warmUp = session.getWarmUpContext(5);
-
-  const parts = [l0, l1, l2, l3, l3_5, l4, l5, l6, memCtx, warmUp, l4Block].filter(Boolean);
-  return parts.join('\n\n');
+  return buildPersonaPrompt({
+    projectRoot: __dirname,
+    dataDir: DATA_DIR,
+    mode: confidant?.currentMode || 'chat',
+    userQuery,
+    stateBlock,
+    emotionBlock,
+    timeBlock,
+    l4Block,
+    memoryBudget: 1200,
+    l3Limit: 10,
+  });
 }
 
 // ===== /api/asr（StepFun ASR — 官方格式: JSON + pcm_s16le + SSE）=====
@@ -97,6 +96,7 @@ app.post('/api/asr', async (req, res) => {
         '-acodec', 'pcm_s16le',
         '-ar', '16000',
         '-ac', '1',
+        '-af', 'volume=2',
         '-y',
         'pipe:1',
       ]);
@@ -112,6 +112,9 @@ app.post('/api/asr', async (req, res) => {
     });
 
     console.log(`ASR 转码完成: ${pcmBuffer.length} bytes pcm_s16le`);
+
+    // 写入调试文件
+    try { require('fs').appendFileSync('asr-debug.log', `[${new Date().toISOString()}] ASR 转码完成: ${pcmBuffer.length} bytes\n`); } catch (e) {}
 
     // 构造官方 JSON 请求体
     const base64Pcm = pcmBuffer.toString('base64');
@@ -161,29 +164,75 @@ app.post('/api/asr', async (req, res) => {
       return res.status(502).json({ error: detail });
     }
 
-    // 读取 SSE 流
-    const reader = response.body.getReader();
+    console.log('ASR StepFun response status:', response.status);
+    console.log('ASR StepFun response headers:', JSON.stringify([...response.headers.entries()]).slice(0, 300));
+
+    // 先读完整响应体，确认返回格式
+    const rawBody = await response.text();
+    console.log('ASR StepFun raw body preview:', rawBody.slice(0, 500));
+
+    // 如果返回的是 JSON 而不是 SSE，直接处理
+    if (rawBody.trim().startsWith('{')) {
+      console.log('ASR StepFun returned JSON, not SSE');
+      let fullText = '';
+      try {
+        const json = JSON.parse(rawBody);
+        console.log('ASR StepFun JSON keys:', Object.keys(json));
+        fullText = json?.transcript?.text || json?.text || '';
+      } catch (e) {
+        console.error('ASR JSON parse error:', e.message);
+      }
+      console.log(`ASR 结果: "${fullText}"`);
+      return res.json({ text: fullText });
+    }
+
+    // 如果是 SSE，重新构造流读取
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(rawBody));
+        controller.close();
+      }
+    });
+
+    const reader = stream.getReader();
     const decoder = new TextDecoder();
     let fullText = '';
     let buffer = '';
+    let chunkCount = 0;
 
     while (true) {
       const { value, done } = await reader.read();
-      if (done) break;
+      if (done) {
+        console.log('ASR SSE stream closed, chunks:', chunkCount, 'fullText:', fullText);
+        break;
+      }
+      chunkCount++;
+      const chunkText = decoder.decode(value, { stream: true });
+      console.log('ASR SSE chunk', chunkCount, 'len', chunkText.length, 'preview', chunkText.slice(0, 200));
 
-      buffer += decoder.decode(value, { stream: true });
+      buffer += chunkText;
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
       for (const line of lines) {
         const trimmed = line.trim();
-        if (!trimmed || !trimmed.startsWith('data:')) continue;
+        if (!trimmed) continue;
+        if (!trimmed.startsWith('data:')) {
+          console.log('ASR SSE non-data line:', trimmed.slice(0, 200));
+          continue;
+        }
         const data = trimmed.slice(5).trim();
         if (data === '[DONE]') continue;
+        console.log('ASR SSE raw:', data.slice(0, 300));
         try {
           const json = JSON.parse(data);
-          const delta = json?.transcript?.text?.delta;
-          if (delta) fullText += delta;
+          if (json?.type === 'transcript.text.delta') {
+            const delta = json?.transcript?.text?.delta || json?.delta || '';
+            if (delta) fullText += delta;
+          } else if (json?.type === 'transcript.text.done') {
+            const finalText = json?.text || '';
+            if (finalText) fullText = finalText;
+          }
         } catch (e) { /* skip non-JSON lines */ }
       }
     }
@@ -281,11 +330,10 @@ app.post('/api/chat', async (req, res) => {
     if (useAgent) {
       // ── Agent 模式 ──
       const baseSystem = buildSystemPrompt('', '', stateBlock, userText, l4Block);
-      const cleanSystem = baseSystem.replace(/不要输出工具调用标记[^\n]*\n?/g, '');
 
       const agent = new Agent({
         dataDir: null,
-        buildSystem: () => cleanSystem,
+        buildSystem: () => baseSystem,
         allowedTools: ['knowledge'],
       });
 

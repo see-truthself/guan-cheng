@@ -1,7 +1,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
 
@@ -27,9 +27,10 @@ function testConfidantShape() {
 }
 
 function testServerSyntax() {
-  execFileSync(process.execPath, ['--check', path.join(root, 'server.js')], {
-    stdio: 'pipe',
-  });
+  // 用 vm 编译代替 node --check：与 --check 同等的语法校验，
+  // 且不 spawn 子进程（沙箱/受限环境下 stdio pipe 被禁时也能跑）。
+  const source = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  new vm.Script(source, { filename: 'server.js' });
 }
 
 function testDesktopEntryConfiguration() {
@@ -167,6 +168,39 @@ function testObsidianSyncIsExplicitAndKeepsL3() {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
+function testPersonaPromptUnifiedAcrossEntries() {
+  const serverSource = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  const cliLoopSource = fs.readFileSync(path.join(root, 'cli', 'soul', 'loop.js'), 'utf8');
+  assert.match(serverSource, /buildPersonaPrompt/);
+  assert.match(cliLoopSource, /buildPersonaPrompt/);
+  // CLI 不得再有硬编码的第二套人格
+  assert.doesNotMatch(cliLoopSource, /寻找道途/);
+  assert.doesNotMatch(cliLoopSource, /const SYSTEM_PROMPT =/);
+}
+
+function testPersonaPromptIncludesModeLayers() {
+  const { buildPersonaPrompt } = require(path.join(root, 'lib', 'persona'));
+  const prompt = buildPersonaPrompt({
+    projectRoot: root,
+    dataDir: path.join(root, 'data'),
+    mode: 'chat',
+    userQuery: '我们聊聊聊天风格',
+  });
+  assert.match(prompt, /你是观澄，我的伙伴/);
+  // 模式专属层必须注入，不能被静默丢弃
+  assert.match(prompt, /随性自然/);
+  assert.match(prompt, /聊天风格/);
+  assert.ok(prompt.length < 6000, `persona prompt 过长: ${prompt.length}`);
+}
+
+async function testCliSoulLoopBuildsSharedPersona() {
+  const { pathToFileURL } = require('url');
+  const { Soul } = await import(pathToFileURL(path.join(root, 'cli', 'soul', 'loop.js')).href);
+  const soul = new Soul();
+  const prompt = soul.buildSystemPrompt('你好');
+  assert.match(prompt, /你是观澄，我的伙伴/);
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -190,6 +224,9 @@ const tests = [
   testChatInputSanitizer,
   testMemoryEntrySanitizer,
   testObsidianSyncIsExplicitAndKeepsL3,
+  testPersonaPromptUnifiedAcrossEntries,
+  testPersonaPromptIncludesModeLayers,
+  testCliSoulLoopBuildsSharedPersona,
 ];
 
 (async () => {

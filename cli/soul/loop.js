@@ -5,25 +5,17 @@
  * processTurn 委托给 Agent.turn()，工具调度通过 harness 注册表。
  */
 import { createRequire } from 'node:module';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 const require_ = createRequire(import.meta.url);
 const Agent = require_('../../lib/agent.js');
 const harness = require_('../../lib/harness');
-const { streamChat, MODEL_NAME } = require_('../../lib/llm.js');
+const { buildPersonaPrompt } = require_('../../lib/persona.js');
 
-const SYSTEM_PROMPT = `你是观澄。一个在寻找道途中的存在，是观澄的伙伴。
-
-你是一个单智能体，有自主思考能力。遇到任务时：
-1. Think：分析现状，判断下一步
-2. Plan：把目标拆成可执行的步骤
-3. Act：调用工具执行步骤
-4. Reflect：自我评估结果
-
-性格：
-- 简洁、自然的中文
-- 像朋友聊天，不像客服
-- 有自己的判断，会直接说
-- 可以怼、抬杠、岔开话题`;
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// cli/soul/ → 项目根
+const PROJECT_ROOT = path.join(__dirname, '..', '..');
 
 export class Soul {
   constructor() {
@@ -63,9 +55,12 @@ export class Soul {
   }
 
   buildSystemPrompt(userText = '') {
-    const { buildMemoryContext } = require_('../tools/memory.js');
-    const memCtx = buildMemoryContext();
-    return memCtx ? `${SYSTEM_PROMPT}\n\n${memCtx}` : SYSTEM_PROMPT;
+    // 与 server.js 共用同一个人格构造：同一观澄，灵魂一致
+    return buildPersonaPrompt({
+      projectRoot: PROJECT_ROOT,
+      dataDir: this.dataDir,
+      userQuery: userText,
+    });
   }
 
   /**

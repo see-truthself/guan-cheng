@@ -21,6 +21,7 @@ data/wechat_page.html
 data/l1-profile.json
 data/l2-wisdom.jsonl
 data/l3-history.jsonl
+data/events.jsonl
 data/memory/
 data/sessions/
 data/state.json
@@ -31,6 +32,9 @@ cli/data/l1-profile.json
 cli/data/l2-wisdom.jsonl
 cli/data/l3-history.jsonl
 cli/data/conversations.jsonl
+
+# 调试日志
+*.log
 
 # 一次性导入/调试产物
 data/deepseek-chat*.json
