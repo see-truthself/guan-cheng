@@ -48,7 +48,7 @@ async function main() {
     }
     case 'dedupe': {
       const r = maintain.dedupe(DATA_DIR, { dryRun: opts.dryRun });
-      console.log(`[dedupe] ${opts.dryRun ? '[dry-run] ' : ''}superseded ${r.superseded} 条`);
+      console.log(`[dedupe] ${opts.dryRun ? '[dry-run] ' : ''}回填指纹 ${r.backfilled} 条，superseded ${r.superseded} 条`);
       break;
     }
     case 'archive': {

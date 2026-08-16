@@ -68,7 +68,7 @@ server.js（503 行）
 
 **token 可观测**：`lib/token-meter.js` 在 llm.js 三个入口统一埋点，估算规则为中文 0.8 token/字、其余 1 token/4 字符，记录到 `data/token-usage.jsonl`。周报看 `npm run maintain report`。
 
-**记忆维护**：`npm run maintain`（幂等，支持 `--dry-run`）——distill 会话蒸馏（信号词规则，零 token 成本）、dedupe L2 去重、archive events 按月归档、reflect 反思笔记写入 Obsidian（L4 回流）、report token 周报、health 体检。定时任务直接调 `all`。
+**记忆维护**：`npm run maintain`（幂等，支持 `--dry-run`）——distill 会话蒸馏（信号词规则，零 token 成本）、dedupe L2 去重（先自动回填旧条目 fingerprint，无指纹条目绝不参与去重）、archive events 按月归档、reflect 反思笔记写入 Obsidian（L4 回流）、report token 周报、health 体检。定时任务直接调 `all`。
 
 **ASR**：前端 MediaRecorder 录音（webm/opus）→ base64 → POST /api/asr → StepFun stepaudio-2.5-asr-stream → 返回文字。替代浏览器 Web Speech API。根因备忘见 [docs/ops-notes.md](docs/ops-notes.md)。
 

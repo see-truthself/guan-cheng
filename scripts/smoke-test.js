@@ -341,6 +341,7 @@ function testMaintainDistillDedupeArchive() {
   const health = maintain.healthCheck(dataDir);
   assert.strictEqual(health.l2Active, 1);
   assert.strictEqual(health.l2Superseded, 1);
+  assert.strictEqual(health.l2Duplicates, 0);
   assert.strictEqual(health.eventsCount, 2);
 
   // token 报告（无记录）
@@ -359,6 +360,46 @@ function testMaintainWriteReflection() {
   const content = fs.readFileSync(w.file, 'utf8');
   assert.match(content, /观澄, 反思/);
   assert.match(content, /今天聊了架构/);
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
+function testMaintainBackfillLegacyFingerprints() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-backfill-'));
+  const dataDir = path.join(tempRoot, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+
+  const maintain = require(path.join(root, 'lib', 'maintain'));
+
+  // 三条旧格式条目（无 fingerprint）：a 与 c 内容相同，b 独立
+  const legacy = [
+    { id: 'legacy-a', category: 'test', content: '我喜欢安静。', createdAt: 1000, status: 'active' },
+    { id: 'legacy-b', category: 'test', content: '他讨厌催促。', createdAt: 2000, status: 'active' },
+    { id: 'legacy-c', category: 'test', content: '我喜欢安静。', createdAt: 3000, status: 'active' },
+  ];
+  fs.writeFileSync(path.join(dataDir, 'l2-wisdom.jsonl'), `${legacy.map(JSON.stringify).join('\n')}\n`);
+
+  // 修复前：无指纹条目单列，不得误报为重复
+  const before = maintain.healthCheck(dataDir);
+  assert.strictEqual(before.l2Duplicates, 0);
+  assert.strictEqual(before.l2MissingFingerprints, 3);
+
+  // dedupe：回填 3 条指纹；仅 legacy-c 与 legacy-a 同内容被 supersede
+  const result = maintain.dedupe(dataDir, {});
+  assert.strictEqual(result.backfilled, 3);
+  assert.strictEqual(result.superseded, 1);
+
+  // 修复后：a 与 b 仍 active，c superseded，指纹齐全
+  const after = maintain.healthCheck(dataDir);
+  assert.strictEqual(after.l2Active, 2);
+  assert.strictEqual(after.l2Superseded, 1);
+  assert.strictEqual(after.l2Duplicates, 0);
+  assert.strictEqual(after.l2MissingFingerprints, 0);
+
+  const items = fs.readFileSync(path.join(dataDir, 'l2-wisdom.jsonl'), 'utf8')
+    .trim().split('\n').map(JSON.parse);
+  assert.ok(items.every(i => i.fingerprint && i.fingerprint.length === 64));
+
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
@@ -395,6 +436,7 @@ const tests = [
   testServerUsesIntentRouter,
   testMaintainDistillDedupeArchive,
   testMaintainWriteReflection,
+  testMaintainBackfillLegacyFingerprints,
 ];
 
 (async () => {
