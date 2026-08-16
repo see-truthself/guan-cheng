@@ -440,6 +440,39 @@ function testAgentSliceContextNoOrphanTool() {
   assert.strictEqual(s2[0].content, 'hi');
 }
 
+function testStripMarkdownForSpeech() {
+  const { stripMarkdownForSpeech } = require(path.join(root, 'lib', 'speech'));
+  assert.strictEqual(stripMarkdownForSpeech('### **1. 用音乐**'), '用音乐');
+  assert.strictEqual(stripMarkdownForSpeech('**小明** 喜欢画画和**音乐**。'), '小明 喜欢画画和音乐。');
+  assert.strictEqual(stripMarkdownForSpeech('- 第一点\n- 第二点'), '第一点 第二点');
+  assert.strictEqual(stripMarkdownForSpeech('1. 第一\n2. 第二'), '第一 第二');
+  assert.strictEqual(stripMarkdownForSpeech('```\ncode\n``` 文字'), '文字');
+  assert.strictEqual(stripMarkdownForSpeech('（备注）正文 [链接](url)'), '正文 链接');
+}
+
+function testCallStateTtsNoReferenceError() {
+  const src = fs.readFileSync(path.join(root, 'public', 'js', 'call-state.js'), 'utf8');
+  const fn = src.slice(src.indexOf('function playDashScopeTTS'), src.indexOf('function waitForTTSComplete'));
+  // done 必须先于使用声明，否则 30s 超时触发 TDZ/ReferenceError（历史崩溃点）
+  const doneIdx = fn.indexOf('let done');
+  const ifDoneIdx = fn.indexOf('if (!done)');
+  assert.ok(doneIdx !== -1 && ifDoneIdx !== -1 && doneIdx < ifDoneIdx, 'done 必须先声明后使用');
+  // stopAudio 在 promise 执行器作用域内赋值，而不是 .then 内部的 const
+  assert.doesNotMatch(fn, /const stopAudio\s*=/);
+  assert.match(fn, /stopAudio\s*=\s*\(\)\s*=>/);
+  // Markdown 剥离存在
+  assert.match(src, /stripMarkdownForSpeech/);
+}
+
+function testServerVoiceModeConstraint() {
+  const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  assert.match(src, /mode\s*=\s*'chat'/);            // 解构 mode，不再忽略前端 mode:'call'
+  assert.match(src, /【语音模式】/);
+  assert.match(src, /max_tokens:\s*mode === 'call' \? 600/);
+  assert.match(src, /stripMarkdownForSpeech\(text\)/);
+  assert.match(src, /录音过短或为空/);
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -475,6 +508,9 @@ const tests = [
   testMaintainDistillDedupeArchive,
   testMaintainWriteReflection,
   testMaintainBackfillLegacyFingerprints,
+  testStripMarkdownForSpeech,
+  testCallStateTtsNoReferenceError,
+  testServerVoiceModeConstraint,
 ];
 
 (async () => {

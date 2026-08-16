@@ -9,6 +9,7 @@ const obsidianRetrieval = require('./lib/obsidian-retrieval.js');
 const Agent = require('./lib/agent.js');
 const { buildPersonaPrompt } = require('./lib/persona.js');
 const { classify, allowedToolsFor } = require('./lib/router.js');
+const { stripMarkdownForSpeech } = require('./lib/speech.js');
 
 const app = express();
 
@@ -87,6 +88,11 @@ app.post('/api/asr', async (req, res) => {
 
     const inputBuffer = Buffer.from(audio, 'base64');
     console.log(`ASR 收到: ${inputBuffer.length} bytes, mimeType=${mimeType}`);
+
+    // 空/过短音频直接拒绝，避免 ffmpeg 空转后兜底报 500
+    if (inputBuffer.length < 2000) {
+      return res.status(400).json({ error: '录音过短或为空，请重试' });
+    }
 
     // 用 ffmpeg 转成 pcm_s16le, 16kHz, 单声道（StepFun 官方要求）
     const pcmBuffer = await new Promise((resolve, reject) => {
@@ -283,7 +289,7 @@ async function postRound(res, { currentState, userText, fullResponse, skipL3, us
 
 // ===== /api/chat（SSE 流式）=====
 app.post('/api/chat', async (req, res) => {
-  const { messages = [], skipL3 = false, useAgent = false } = req.body;
+  const { messages = [], skipL3 = false, useAgent = false, mode = 'chat', mood } = req.body;
 
   if (!messages || !Array.isArray(messages)) {
     return res.status(400).json({ error: '请提供 messages 数组' });
@@ -310,6 +316,11 @@ app.post('/api/chat', async (req, res) => {
   const l4Context = obsidianRetrieval.retrieve(userText, 1);
   const l4Block = l4Context ? `【你的思考记录】\n${l4Context}` : '';
 
+  // 语音模式：口语化约束，抑制 Markdown 与长篇（语音走非 Agent 路径）
+  const voiceSuffix = mode === 'call'
+    ? '\n\n【语音模式】你正在用语音跟对方说话：短句、口语化、自然，像打电话。不要用任何 Markdown（不要 #、**、列表、1.2.3 编号），三到五句内说完。'
+    : '';
+
   // 持久化用户消息
   if (userText && !skipL3) {
     try {
@@ -327,7 +338,7 @@ app.post('/api/chat', async (req, res) => {
   try {
     if (useAgent) {
       // ── Agent 模式 ──
-      const baseSystem = buildSystemPrompt('', '', stateBlock, userText, l4Block);
+      const baseSystem = buildSystemPrompt('', '', stateBlock, userText, l4Block) + voiceSuffix;
 
       // 意图路由：按输入挂载工具白名单；Web 壳不挂 shell（shell 属于终端壳）
       const intent = classify(userText);
@@ -363,7 +374,7 @@ app.post('/api/chat', async (req, res) => {
 
       // ── 非 Agent 模式：直接流式 ──
     } else {
-      const systemMessage = { role: 'system', content: buildSystemPrompt('', '', stateBlock, userText, l4Block) };
+      const systemMessage = { role: 'system', content: buildSystemPrompt('', '', stateBlock, userText, l4Block) + voiceSuffix };
       const chatMessages = [systemMessage, ...messages.slice(-20)];
 
       const stream = await client.chat.completions.create({
@@ -371,7 +382,7 @@ app.post('/api/chat', async (req, res) => {
         messages: chatMessages,
         stream: true,
         temperature: 0.8,
-        max_tokens: 2000,
+        max_tokens: mode === 'call' ? 600 : 2000,
       });
 
       for await (const chunk of stream) {
@@ -421,7 +432,7 @@ app.post('/api/dashscope-tts', async (req, res) => {
   }
 
   try {
-    const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '').trim();
+    const cleanText = stripMarkdownForSpeech(text);
     if (!cleanText || cleanText.length < 2) {
       return res.status(204).send();
     }

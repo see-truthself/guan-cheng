@@ -1096,12 +1096,37 @@ function ensureTTSRunning() {
   if (!ttsPlaying && ttsQueue.length > 0) playNextTTS();
 }
 
+/** 去掉语音朗读时的 Markdown 标记（与 lib/speech.js 同逻辑的内联副本） */
+function stripMarkdownForSpeech(text) {
+  return String(text || '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // 链接（先于括号规则）
+    .replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\*\*([^*]*)\*\*/g, '$1')
+    .replace(/\*([^*]*)\*/g, '$1')
+    .replace(/^[-*+]\s+/gm, '')
+    .replace(/^\d+[.、]\s*/gm, '')
+    .replace(/^>\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function playDashScopeTTS(text) {
   return new Promise((resolve, reject) => {
-    const cleanText = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
+    const cleanText = stripMarkdownForSpeech(text);
     if (!cleanText.trim() || cleanText.length < 2) { resolve(); return; }
-    const timeout = setTimeout(() => { 
+
+    // done / stopAudio 必须在 promise 执行器作用域内声明，
+    // 超时回调才能读到；否则 30s 超时触发时抛 ReferenceError。
+    let done = false;
+    let timeout = null;
+    let stopAudio = () => {}; // blob 拿到后由下方 then 赋值
+
+    timeout = setTimeout(() => {
       if (!done) {
+        done = true;
         stopAudio();
         reject(new Error('timeout 30s'));
       }
@@ -1117,6 +1142,7 @@ function playDashScopeTTS(text) {
       return res.blob();
     })
     .then(blob => {
+      if (done) return; // 超时已触发，丢弃迟到的响应
       console.log('TTS blob:', blob.size, 'bytes, type:', blob.type);
       if (!blob || blob.size < 100) {
         clearTimeout(timeout);
@@ -1126,36 +1152,37 @@ function playDashScopeTTS(text) {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       currentAudio = audio;
-      let done = false;
+
       const cleanup = () => {
         clearTimeout(timeout);
         URL.revokeObjectURL(url);
         if (currentAudio === audio) currentAudio = null;
       };
-      const stopAudio = () => {
+      stopAudio = () => {
         if (done) return;
         done = true;
         audio.pause();
         audio.src = '';
         cleanup();
       };
+
       audio.onended = () => {
         if (done) return;
         done = true;
         cleanup();
         resolve();
       };
-      audio.onerror = (e) => {
+      audio.onerror = () => {
         if (done) return;
         done = true;
         stopAudio();
         reject(new Error('audio play error'));
       };
-      audio.play().catch(e => {
+      audio.play().catch(() => {
         if (done) return;
         done = true;
         stopAudio();
-        reject(new Error('play() rejected: ' + e.message));
+        reject(new Error('play() rejected'));
       });
     })
     .catch(err => { clearTimeout(timeout); reject(err); });
