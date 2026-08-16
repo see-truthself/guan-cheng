@@ -179,18 +179,26 @@ function testPersonaPromptUnifiedAcrossEntries() {
 }
 
 function testPersonaPromptIncludesModeLayers() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-persona-'));
+  const dataDir = path.join(tempRoot, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+
   const { buildPersonaPrompt } = require(path.join(root, 'lib', 'persona'));
   const prompt = buildPersonaPrompt({
     projectRoot: root,
-    dataDir: path.join(root, 'data'),
+    dataDir,
     mode: 'chat',
     userQuery: '我们聊聊聊天风格',
+    includeWarmUp: false,
   });
   assert.match(prompt, /你是观澄，我的伙伴/);
   // 模式专属层必须注入，不能被静默丢弃
   assert.match(prompt, /随性自然/);
   assert.match(prompt, /聊天风格/);
-  assert.ok(prompt.length < 6000, `persona prompt 过长: ${prompt.length}`);
+  assert.ok(prompt.length < 5000, `persona prompt 过长: ${prompt.length}`);
+
+  fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
 async function testCliSoulLoopBuildsSharedPersona() {
@@ -403,6 +411,35 @@ function testMaintainBackfillLegacyFingerprints() {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
+function testAgentSliceContextNoOrphanTool() {
+  const Agent = require(path.join(root, 'lib', 'agent'));
+
+  // 20 条普通消息 + assistant(tool_calls) + tool 结果 = 22 条
+  const msgs = [];
+  for (let i = 0; i < 20; i++) msgs.push({ role: i % 2 ? 'assistant' : 'user', content: `m${i}` });
+  msgs.push({ role: 'assistant', content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'knowledge', arguments: '{}' } }] });
+  msgs.push({ role: 'tool', tool_call_id: 'call_1', content: '结果' });
+
+  const sliced = Agent.sliceContext(msgs, 20);
+  assert.strictEqual(sliced.length, 20);
+  // tool 消息的配对 assistant 必须在窗口内
+  const pairedIds = new Set(
+    sliced.filter(m => m.role === 'assistant').flatMap(m => (m.tool_calls || []).map(t => t.id))
+  );
+  const orphan = sliced.filter(m => m.role === 'tool' && !pairedIds.has(m.tool_call_id));
+  assert.strictEqual(orphan.length, 0);
+  assert.ok(sliced.some(m => m.role === 'tool'));
+
+  // 上下文从半途开始：开头的孤儿 tool 消息应被丢弃
+  const orphanMsgs = [
+    { role: 'tool', tool_call_id: 'call_x', content: '孤' },
+    { role: 'user', content: 'hi' },
+  ];
+  const s2 = Agent.sliceContext(orphanMsgs, 20);
+  assert.strictEqual(s2.length, 1);
+  assert.strictEqual(s2[0].content, 'hi');
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -430,6 +467,7 @@ const tests = [
   testPersonaPromptIncludesModeLayers,
   testCliSoulLoopBuildsSharedPersona,
   testAgentFunctionCallingLoop,
+  testAgentSliceContextNoOrphanTool,
   testHarnessBuildOpenAITools,
   testTokenMeterEstimate,
   testIntentRouter,
