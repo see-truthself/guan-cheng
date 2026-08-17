@@ -17,8 +17,8 @@
 
 ```
 lib/voice/                      ← 纯逻辑（Node 可测，零浏览器依赖）
-├── state.js                    ← 脑系统：状态机转移表（已建：lib/voice-state.js）
-├── queue.js                    ← 嘴系统：TTS 队列（入队/出队/空判断，纯）
+├── state-machine.js            ← 脑系统：状态机核心（已建，12 项单测）
+├── queue.js                    ← 嘴系统：TTS 队列（已建，单测）
 ├── asr-filter.js               ← 神经系统：ASR 结果垃圾过滤（纯）
 ├── mood.js                     ← 心系统：情绪衰减与 TTS 参数映射（纯）
 ├── time.js                     ← 时间系统：时段/重逢间隔/计时策略（纯）
@@ -41,8 +41,8 @@ public/js/voice/                ← 浏览器 adapter（副作用实现，薄）
 
 | 系统 | 接口 | 职责 | 现在的代码 |
 |------|------|------|-----------|
-| 脑 state | `next(state, event) → {state, effects}` | 决策：谁在听/想/说 | setCallState/startListening/hangup 的散落 if |
-| 嘴 queue | `push(text)/shift()/isEmpty()` | TTS 队列状态 | ttsQueue/ttsPlaying/playNextTTS |
+| 脑 state-machine | `createMachine().next({type}) → {state, effects}` | 决策：谁在听/想/说 | setCallState/startListening/hangup 的散落 if |
+| 嘴 queue | `push(text) / start() / finish() / peek() / isDone / shouldContinue` | TTS 队列状态 | ttsQueue/ttsPlaying/playNextTTS |
 | 神经 asr-filter | `filter(text) → text或''` | ASR 垃圾过滤 | sendToASR 里的 isGarbage |
 | 心 mood | `decay(prev) → next` / `ttsParams(mood)` | 情绪衰减 + 语速音量 | decayMood/currentMood |
 | 时间 time | `greetingTime()/reunionGap()` | 时段问候/重逢间隔 | getTimeContext/computeReunionGap |
@@ -63,8 +63,8 @@ public/js/voice/                ← 浏览器 adapter（副作用实现，薄）
 
 | 步 | 内容 | 验证 |
 |----|------|------|
-| 0 | ✅ `lib/voice-state.js` 状态机核心 + 转移表 | 烟测已加 |
-| 1 | 抽 `lib/voice/queue.js` TTS 队列纯逻辑（队列状态/去重/空判断） | 单测：入队出队/打断清空 |
+| 0 | ✅ `lib/voice/state-machine.js` 状态机核心（createMachine 工厂） | 12 项单测，已入 smoke |
+| 1 | ✅ `lib/voice/queue.js` TTS 队列纯逻辑 | 单测已加（入队出队/打断清空） |
 | 2 | 抽 `lib/voice/asr-filter.js`、`lib/voice/mood.js`、`lib/voice/time.js` | 单测：垃圾过滤/衰减/时段 |
 | 3 | 建 `public/js/voice/bind.js`，把现有副作用函数**不改逻辑**搬进各 adapter | 烟测 + 实机语音回归 |
 | 4 | bind 接管事件分发，`call-state.js` 降级为"启动 bind"的壳 | 烟测 + 实机回归 |
@@ -76,7 +76,7 @@ public/js/voice/                ← 浏览器 adapter（副作用实现，薄）
 
 - 纯模块在 lib/、浏览器在 public/js/，**web 无法直接 require lib/**——第 3 步接线时需决定：
   a) 加一个 express 路由把 lib/voice/* 以 JS 形式吐给前端；或 b) 纯模块改放 public/js/voice/ 用 UMD-lite（Node 可 require、浏览器可 <script>）。
-  倾向 b（前端代码归前端目录），届时把 lib/voice-state.js 一并迁入并保留别名。
+  倾向 b（前端代码归前端目录），届时把 lib/voice/state-machine.js 一并迁入并保留别名。
 - 摄像头感知（cameraSense）与墨迹 Canvas 是独立于通话的状态展示，可不进语音层，归 UI 层。
 - 情绪（mood）目前只有 TTS 参数用途，未来若做情绪引擎，heart 系统是它的挂载点（参照 ackem 心系统）。
 

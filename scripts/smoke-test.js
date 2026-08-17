@@ -486,6 +486,45 @@ function testCallStateBargeIn() {
   assert.match(src, /function startVoiceRecording\(existingStream\)/);
 }
 
+function testVoiceStateMachine() {
+  require(path.join(root, 'scripts', 'test-voice-state-machine.js')).run();
+}
+
+function testVoiceQueue() {
+  const { createQueue } = require(path.join(root, 'lib', 'voice', 'queue'));
+  const q = createQueue();
+  assert.strictEqual(q.isEmpty, true);
+  assert.strictEqual(q.isDone, true);
+
+  q.push(' 第一句 ');
+  q.push('第二句');
+  q.push(''); // 空串忽略
+  assert.strictEqual(q.size, 2);
+  assert.strictEqual(q.peek(), '第一句');
+
+  assert.strictEqual(q.shouldContinue, true);
+  assert.strictEqual(q.start(), '第一句');
+  assert.strictEqual(q.isPlaying, true);
+  assert.strictEqual(q.shouldContinue, false); // 正在播不续播
+  q.finish();
+  assert.strictEqual(q.isPlaying, false);
+  assert.strictEqual(q.shouldContinue, true);
+
+  q.start(); // 第二句
+  q.finish();
+  assert.strictEqual(q.isDone, true);
+  assert.strictEqual(q.shouldContinue, false);
+
+  q.push('第三句');
+  q.clear(); // 打断/挂断清空
+  assert.strictEqual(q.size, 0);
+  assert.strictEqual(q.isPlaying, false);
+  assert.strictEqual(q.isDone, true);
+
+  assert.strictEqual(q.start(), null); // 空队列 start 不置 playing
+  assert.strictEqual(q.isPlaying, false);
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -525,6 +564,8 @@ const tests = [
   testCallStateTtsNoReferenceError,
   testServerVoiceModeConstraint,
   testCallStateBargeIn,
+  testVoiceStateMachine,
+  testVoiceQueue,
 ];
 
 (async () => {
