@@ -542,6 +542,24 @@ function testVoiceQueue() {
   assert.strictEqual(q.isPlaying, false);
 }
 
+function testObsidianWalkRecursive() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-walk-'));
+  fs.mkdirSync(path.join(tempRoot, '技术Wiki', 'sources'), { recursive: true });
+  fs.mkdirSync(path.join(tempRoot, '技术Wiki', 'entities'), { recursive: true });
+  fs.mkdirSync(path.join(tempRoot, '技术Wiki', '.hidden'), { recursive: true });
+  fs.writeFileSync(path.join(tempRoot, '技术Wiki', 'index.md'), 'index');
+  fs.writeFileSync(path.join(tempRoot, '技术Wiki', 'sources', 'ReAct.md'), 'ReAct');
+  fs.writeFileSync(path.join(tempRoot, '技术Wiki', 'entities', 'OpenClaw.md'), 'OpenClaw');
+  fs.writeFileSync(path.join(tempRoot, '技术Wiki', '.hidden', 'x.md'), 'hidden');
+  fs.writeFileSync(path.join(tempRoot, '技术Wiki', 'note.txt'), 'not md');
+
+  const { walkMdFiles } = require(path.join(root, 'lib', 'obsidian-retrieval'));
+  const rels = walkMdFiles(path.join(tempRoot, '技术Wiki')).map(f => f.rel).sort();
+  assert.deepStrictEqual(rels, ['entities/OpenClaw.md', 'index.md', 'sources/ReAct.md']);
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -561,6 +579,7 @@ const tests = [
   testWebChatUsesSafeAgentMode,
   testWebAgentToolScope,
   testKnowledgeResultCarriesSources,
+  testObsidianWalkRecursive,
   testDashscopeTtsWaitsForPlaybackEnd,
   testChatInputSanitizer,
   testMemoryEntrySanitizer,
