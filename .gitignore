@@ -53,3 +53,9 @@ tmp_add_python_path.ps1
 
 # 归档目录（废弃代码、旧备份、测试产物）
 archive/
+
+# 个人简历材料（不入库）
+resume.html
+photo.jpg
+我的照片.jpg
+embed_photo.py
