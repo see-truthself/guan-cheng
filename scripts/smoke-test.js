@@ -484,6 +484,12 @@ function testCallStateBargeIn() {
   assert.match(src, /stopSpeaking\(\);\s*\n\s*setCallState\('LISTENING'\)/);
   // 打断时复用现成的麦克风流，避免二次请求
   assert.match(src, /function startVoiceRecording\(existingStream\)/);
+  // 持续判定：连续帧超阈值才触发（过滤 TTS 回声毛刺）
+  assert.match(src, /BARGE_CONSECUTIVE\s*=\s*4/);
+  assert.match(src, /bargeHits\s*>=\s*BARGE_CONSECUTIVE/);
+  // 长文本切片：避免单次 TTS 合成超时
+  assert.match(src, /function splitLongText/);
+  assert.match(src, /splitLongText\(cleanText, 150\)/);
 }
 
 function testVoiceStateMachine() {

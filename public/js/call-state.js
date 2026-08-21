@@ -536,8 +536,9 @@ let bargeAudioCtx = null;
 let bargeAnalyser = null;
 let bargeRaf = null;
 let bargeArmedAt = 0;
-const BARGE_THRESHOLD = 0.06;  // 用户开口的 RMS 阈值（0-1），越大越不敏感，可按需调
-const BARGE_SETTLE_MS = 300;   // 说话开始后 N 毫秒内不触发，让回声消除稳定，避免观澄自己打断自己
+const BARGE_THRESHOLD = 0.08;      // 用户开口的 RMS 阈值（0-1），越大越不敏感；回声明显时调大
+const BARGE_SETTLE_MS = 300;       // 说话开始后 N 毫秒内不触发，让回声消除稳定
+const BARGE_CONSECUTIVE = 4;       // 连续 N 帧（约 66ms）超阈值才算开口，过滤 TTS 回声毛刺
 
 const STATE_CLASSES = {
   IDLE: 'state-idle', LISTENING: 'state-listening',
@@ -755,21 +756,29 @@ function armBargeIn() {
     src.connect(bargeAnalyser);
 
     const data = new Uint8Array(bargeAnalyser.fftSize);
+    let bargeHits = 0; // 连续超阈值帧计数
     const check = () => {
       if (callState !== 'SPEAKING' || !bargeAnalyser) { disarmBargeIn(); return; }
-      // 说话刚开始的窗口内不触发，让回声消除稳定，避免观澄自己打断自己
+      // 说话刚开始的窗口内不触发，让回声消除稳定
       if (Date.now() - bargeArmedAt < BARGE_SETTLE_MS) { bargeRaf = requestAnimationFrame(check); return; }
       bargeAnalyser.getByteTimeDomainData(data);
       let sum = 0;
       for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
       const rms = Math.sqrt(sum / data.length);
       if (rms > BARGE_THRESHOLD) {
-        const streamToRecord = bargeStream;
-        bargeStream = null; bargeAnalyser = null;
-        if (bargeAudioCtx) { try { bargeAudioCtx.close(); } catch (e) {} bargeAudioCtx = null; }
-        if (bargeRaf) { cancelAnimationFrame(bargeRaf); bargeRaf = null; }
-        interruptForUser(streamToRecord);
-        return;
+        // 持续超阈值才触发：过滤 TTS 回声/环境噪音的单帧毛刺（实测观澄会打断自己）
+        bargeHits++;
+        if (bargeHits >= BARGE_CONSECUTIVE) {
+          bargeHits = 0;
+          const streamToRecord = bargeStream;
+          bargeStream = null; bargeAnalyser = null;
+          if (bargeAudioCtx) { try { bargeAudioCtx.close(); } catch (e) {} bargeAudioCtx = null; }
+          if (bargeRaf) { cancelAnimationFrame(bargeRaf); bargeRaf = null; }
+          interruptForUser(streamToRecord);
+          return;
+        }
+      } else {
+        bargeHits = 0;
       }
       bargeRaf = requestAnimationFrame(check);
     };
@@ -1239,10 +1248,26 @@ function stripMarkdownForSpeech(text) {
     .trim();
 }
 
+/** 长文本切片：TTS 单次合成上限，避免 DashScope 长文本合成超过 30s 超时（实测 1MB 大段超时） */
+function splitLongText(text, max = 150) {
+  const s = String(text || '').trim();
+  if (s.length <= max) return [s];
+  const parts = [];
+  for (let i = 0; i < s.length; i += max) parts.push(s.slice(i, i + max));
+  return parts;
+}
+
 function playDashScopeTTS(text) {
   return new Promise((resolve, reject) => {
     const cleanText = stripMarkdownForSpeech(text);
     if (!cleanText.trim() || cleanText.length < 2) { resolve(); return; }
+
+    // 长文本切片：本片只合成第一段，多余段推回队列尾部按顺序播
+    const chunks = splitLongText(cleanText, 150);
+    if (chunks.length > 1) {
+      for (let i = 1; i < chunks.length; i++) ttsQueue.push(chunks[i]);
+    }
+    const sendText = chunks[0];
 
     // done / stopAudio 必须在 promise 执行器作用域内声明，
     // 超时回调才能读到；否则 30s 超时触发时抛 ReferenceError。
@@ -1260,7 +1285,7 @@ function playDashScopeTTS(text) {
 
     fetch('/api/dashscope-tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: cleanText, rate: currentMood.rate, volume: currentMood.volume }),
+      body: JSON.stringify({ text: sendText, rate: currentMood.rate, volume: currentMood.volume }),
     })
     .then(res => {
       console.log('TTS HTTP:', res.status, res.headers.get('content-type'));
