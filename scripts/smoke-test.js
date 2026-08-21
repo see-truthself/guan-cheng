@@ -490,6 +490,10 @@ function testCallStateBargeIn() {
   // 长文本切片：避免单次 TTS 合成超时
   assert.match(src, /function splitLongText/);
   assert.match(src, /splitLongText\(cleanText, 150\)/);
+  // 打断默认关闭（回声消除不可靠会自断）+ 中止当前 TTS 防叠音
+  assert.match(src, /BARGE_ENABLED\s*=\s*false/);
+  assert.match(src, /if \(!BARGE_ENABLED\) return/);
+  assert.match(src, /abortCurrentTTS/);
 }
 
 function testChatStripsMarkdown() {

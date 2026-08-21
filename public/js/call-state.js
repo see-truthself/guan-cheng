@@ -536,9 +536,11 @@ let bargeAudioCtx = null;
 let bargeAnalyser = null;
 let bargeRaf = null;
 let bargeArmedAt = 0;
+const BARGE_ENABLED = false;       // 打断总开关：当前环境回声消除不可靠，观澄把自己说话声误判成"用户开口"，默认关闭
 const BARGE_THRESHOLD = 0.08;      // 用户开口的 RMS 阈值（0-1），越大越不敏感；回声明显时调大
 const BARGE_SETTLE_MS = 300;       // 说话开始后 N 毫秒内不触发，让回声消除稳定
 const BARGE_CONSECUTIVE = 4;       // 连续 N 帧（约 66ms）超阈值才算开口，过滤 TTS 回声毛刺
+let abortCurrentTTS = null;        // 当前 TTS 的中止函数，stopSpeaking 调用，避免被打断的 TTS 卡 30s
 
 const STATE_CLASSES = {
   IDLE: 'state-idle', LISTENING: 'state-listening',
@@ -644,6 +646,7 @@ async function playGreeting(callback) {
     div.textContent = msg;
     callSubtitle.appendChild(div);
 
+    if (callState === 'IDLE') { greetingInProgress = false; return; } // 生成期间被挂断，丢弃迟到的问候
     const cleanedGreeting = stripMarkdownForSpeech(msg);
     if (cleanedGreeting.length >= 2) ttsQueue.push(cleanedGreeting);
     setCallState('SPEAKING');
@@ -657,6 +660,7 @@ async function playGreeting(callback) {
     div.className = 'subtitle-line assistant';
     div.textContent = fallback;
     callSubtitle.appendChild(div);
+    if (callState === 'IDLE') { greetingInProgress = false; return; } // 生成期间被挂断，丢弃迟到的问候
     const cleanedFallback = stripMarkdownForSpeech(fallback);
     if (cleanedFallback.length >= 2) ttsQueue.push(cleanedFallback);
     setCallState('SPEAKING');
@@ -731,6 +735,8 @@ function delayedStartListening(delay = 600) {
 }
 
 function stopSpeaking() {
+  // 立即中止当前 TTS 的 promise，避免它挂 30s 导致队列停摆、新音与旧音叠加（叠音）
+  if (abortCurrentTTS) { try { abortCurrentTTS(); } catch (e) {} abortCurrentTTS = null; }
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
   ttsQueue = []; ttsPlaying = false;
   stopSilenceTimer();
@@ -741,6 +747,7 @@ function stopSpeaking() {
 // =================================================================
 function armBargeIn() {
   disarmBargeIn();
+  if (!BARGE_ENABLED) return;   // 打断已关闭：回声消除不可靠时，观澄会自己打断自己
   bargeArmedAt = Date.now();
   if (!navigator.mediaDevices?.getUserMedia) return;
 
@@ -1305,11 +1312,13 @@ function playDashScopeTTS(text) {
       const url = URL.createObjectURL(blob);
       const audio = new Audio(url);
       currentAudio = audio;
+      abortCurrentTTS = () => { if (done) return; done = true; stopAudio(); reject(new Error('aborted')); };
 
       const cleanup = () => {
         clearTimeout(timeout);
         URL.revokeObjectURL(url);
         if (currentAudio === audio) currentAudio = null;
+        abortCurrentTTS = null;
       };
       stopAudio = () => {
         if (done) return;
