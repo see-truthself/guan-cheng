@@ -6,6 +6,27 @@ const msgInput  = document.getElementById('msgInput');
 const sendBtn   = document.getElementById('sendBtn');
 const chatInkMiniWrap = document.getElementById('chatInkMiniWrap');
 
+// 去掉 Markdown 标记（与 call-state.js / lib/speech.js 同逻辑的内联副本），
+// 文字聊天不渲染 Markdown，观澄说话是干净的纯文本。
+function stripMarkdownForSpeech(text) {
+  return String(text || '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/（[^）]*）/g, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\|/g, '')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\*\*([^*]*)\*\*/g, '$1')
+    .replace(/\*([^*]*)\*/g, '$1')
+    .replace(/^[-*+]\s+/gm, '')
+    .replace(/^\d+[.、]\s*/gm, '')
+    .replace(/^>\s*/gm, '')
+    .replace(/[\[\]]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // ===== 回显已由 call-state.js 加载的历史 =====
 function renderPersistedMessages() {
   try {
@@ -53,7 +74,7 @@ function addChatBubble(role, content, isStreaming) {
   if (isStreaming) {
     // 不再显示打字指示器，直接等文字流进来
   } else {
-    bubble.textContent = content;
+    bubble.textContent = stripMarkdownForSpeech(content);
   }
 
   if (role === 'user') { div.appendChild(bubble); div.appendChild(avatar); }
@@ -127,6 +148,8 @@ async function sendTextMessage() {
         }
       }
     }
+    // 流结束：把气泡内容替换成去掉 Markdown 的干净文本（流式期间可能闪过的 ** 等符号清掉）
+    bubble.textContent = stripMarkdownForSpeech(fullText);
     if (fullText) {
       messages.push({ role: 'assistant', content: fullText });
       saveMessages();

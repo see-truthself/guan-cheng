@@ -492,6 +492,13 @@ function testCallStateBargeIn() {
   assert.match(src, /splitLongText\(cleanText, 150\)/);
 }
 
+function testChatStripsMarkdown() {
+  const src = fs.readFileSync(path.join(root, 'public', 'js', 'chat.js'), 'utf8');
+  assert.match(src, /function stripMarkdownForSpeech/);
+  assert.match(src, /stripMarkdownForSpeech\(content\)/);
+  assert.match(src, /stripMarkdownForSpeech\(fullText\)/);
+}
+
 function testVoiceStateMachine() {
   require(path.join(root, 'scripts', 'test-voice-state-machine.js')).run();
 }
@@ -570,6 +577,7 @@ const tests = [
   testCallStateTtsNoReferenceError,
   testServerVoiceModeConstraint,
   testCallStateBargeIn,
+  testChatStripsMarkdown,
   testVoiceStateMachine,
   testVoiceQueue,
 ];

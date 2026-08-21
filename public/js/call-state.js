@@ -673,6 +673,7 @@ function startCall() {
   decayMood(); // 情绪衰减
   hangupBtn.classList.add('active');
   hangupBtn.innerHTML = '&#9742;';
+  hangupBtn.title = '挂断';
   playGreeting(() => { if (callState !== 'IDLE') startListening(); });
 }
 
@@ -685,6 +686,7 @@ function hangup() {
   setCallState('IDLE');
   hangupBtn.classList.remove('active');
   hangupBtn.innerHTML = '&#9743;';
+  hangupBtn.title = '接听';
   callSubtitle.innerHTML = '';
 }
 
