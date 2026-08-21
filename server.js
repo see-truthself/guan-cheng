@@ -354,6 +354,7 @@ app.post('/api/chat', async (req, res) => {
       fullResponse = await agent.turn(messages.slice(-20), {
         onToken: (token) => {
           sentenceBuffer += token;
+          // 流式分块不可控，无法预知句末后的下一个字符；分句粒度交给前端 extractSentences
           if (/[。！？；…\n]/.test(token)) {
             if (sentenceBuffer.trim()) {
               sseText(res, sentenceBuffer);
@@ -382,7 +383,7 @@ app.post('/api/chat', async (req, res) => {
         messages: chatMessages,
         stream: true,
         temperature: 0.8,
-        max_tokens: mode === 'call' ? 600 : 2000,
+        max_tokens: mode === 'call' ? 1200 : 2000,
       });
 
       for await (const chunk of stream) {

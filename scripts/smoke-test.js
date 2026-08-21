@@ -468,7 +468,7 @@ function testServerVoiceModeConstraint() {
   const src = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   assert.match(src, /mode\s*=\s*'chat'/);            // 解构 mode，不再忽略前端 mode:'call'
   assert.match(src, /【语音模式】/);
-  assert.match(src, /max_tokens:\s*mode === 'call' \? 600/);
+  assert.match(src, /max_tokens:\s*mode === 'call' \? 1200/);
   assert.match(src, /stripMarkdownForSpeech\(text\)/);
   assert.match(src, /录音过短或为空/);
 }

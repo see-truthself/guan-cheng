@@ -14,6 +14,8 @@ const MOOD_KEY   = 'guancheng-mood';
 let userActive = true;
 let lastActiveTime = Date.now();
 const OFFLINE_TIMEOUT = 180000; // 3分钟没活动算离线
+let greetingCooldown = 0;       // 问候冷却（ms），防止多入口重复问候
+const GREETING_COOLDOWN = 15000; // 15 秒内不重复问候
 const onlineStatusEl = document.getElementById('onlineStatus');
 
 // ===== 摄像头感知（轻量帧差）=====
@@ -44,9 +46,10 @@ function frameHasContent(fd) {
 function updateActive() {
   const now = Date.now();
   if (now - lastActiveTime > OFFLINE_TIMEOUT) {
-    userActive = true;
+    // 用户回来了（离线 ≥3 分钟）
     updateOnlineStatus('online');
-    if (callState === 'LISTENING') {
+    if (callState === 'LISTENING' && now - greetingCooldown > GREETING_COOLDOWN) {
+      greetingCooldown = now;
       playCameraGreeting(); // 用摄像头问候
     }
   }
@@ -209,7 +212,9 @@ function markProactiveSpoken() {
 async function doProactiveGreeting() {
   if (callState !== 'IDLE') return;
   if (greetingInProgress) return;
+  if (Date.now() - greetingCooldown < GREETING_COOLDOWN) return; // 刚问候过，冷却中
 
+  greetingCooldown = Date.now(); // 占坑，防止并发触发
   const timeCtx = getTimeContext();
   const reunionMinutes = computeReunionGap();
 
@@ -227,7 +232,8 @@ async function doProactiveGreeting() {
       div.className = 'subtitle-line assistant';
       div.textContent = msg;
       callSubtitle.appendChild(div);
-      ttsQueue.push(msg);
+      const cleanedMsg = stripMarkdownForSpeech(msg);
+      if (cleanedMsg.length >= 2) ttsQueue.push(cleanedMsg);
       setCallState('SPEAKING');
       playNextTTS();
       waitForTTSComplete().then(() => {
@@ -255,7 +261,8 @@ async function doProactiveGreeting() {
       div.className = 'subtitle-line assistant';
       div.textContent = msg;
       callSubtitle.appendChild(div);
-      ttsQueue.push(msg);
+      const cleanedMsg2 = stripMarkdownForSpeech(msg);
+      if (cleanedMsg2.length >= 2) ttsQueue.push(cleanedMsg2);
       setCallState('SPEAKING');
       playNextTTS();
       waitForTTSComplete().then(() => {
@@ -362,7 +369,10 @@ function checkMotion() {
       wasCameraPresent = true;
       console.log('📷 检测到有人出现（运动触发）');
       updateOnlineStatus('online');
-      playCameraGreeting();
+      if (Date.now() - greetingCooldown > GREETING_COOLDOWN) {
+        greetingCooldown = Date.now();
+        playCameraGreeting();
+      }
     } else if (!hasMotion && wasCameraPresent) {
       // 之前有人，现在没人 → 开始计时
       wasCameraPresent = false;
@@ -375,7 +385,10 @@ function checkMotion() {
       wasCameraPresent = true;
       console.log('📷 检测到人在画面（静态存在）');
       updateOnlineStatus('online');
-      playCameraGreeting();
+      if (Date.now() - greetingCooldown > GREETING_COOLDOWN) {
+        greetingCooldown = Date.now();
+        playCameraGreeting();
+      }
     }
   }
 
@@ -421,8 +434,11 @@ async function playCameraGreeting() {
     }
 
     if (fullText.trim()) {
-      ttsQueue.push(fullText.trim());
-      ensureTTSRunning();
+      const cleaned = stripMarkdownForSpeech(fullText.trim());
+      if (cleaned.length >= 2) {
+        ttsQueue.push(cleaned);
+        ensureTTSRunning();
+      }
     }
   } catch (err) {
     console.error('Camera greeting error:', err);
@@ -627,7 +643,8 @@ async function playGreeting(callback) {
     div.textContent = msg;
     callSubtitle.appendChild(div);
 
-    ttsQueue.push(msg);
+    const cleanedGreeting = stripMarkdownForSpeech(msg);
+    if (cleanedGreeting.length >= 2) ttsQueue.push(cleanedGreeting);
     setCallState('SPEAKING');
     playNextTTS();
 
@@ -639,7 +656,8 @@ async function playGreeting(callback) {
     div.className = 'subtitle-line assistant';
     div.textContent = fallback;
     callSubtitle.appendChild(div);
-    ttsQueue.push(fallback);
+    const cleanedFallback = stripMarkdownForSpeech(fallback);
+    if (cleanedFallback.length >= 2) ttsQueue.push(cleanedFallback);
     setCallState('SPEAKING');
     playNextTTS();
     waitForTTSComplete().then(() => { greetingInProgress = false; callback(); });
@@ -845,9 +863,11 @@ async function sendProactiveMessage() {
 
     if (fullText.trim()) {
       setSpeaking();
-      ttsQueue.push(fullText.trim());
-      ensureTTSRunning();
-
+      const cleaned = stripMarkdownForSpeech(fullText.trim());
+      if (cleaned.length >= 2) {
+        ttsQueue.push(cleaned);
+        ensureTTSRunning();
+      }
       // 播完继续听
       waitForTTSComplete().then(() => delayedStartListening());
     } else {
@@ -1054,7 +1074,14 @@ async function sendVoiceMessage(text) {
           const newPart = fullText.slice(spokenLen);
           const sentences = extractSentences(newPart);
           if (sentences.length > 0) {
-            sentences.forEach(s => ttsQueue.push(s));
+            sentences.forEach(s => {
+              const cleaned = stripMarkdownForSpeech(s);
+              // 去重：跳过与队列最后一项高度重复的句子（模型偶尔自我重复）
+              const last = ttsQueue[ttsQueue.length - 1];
+              if (cleaned.length >= 6 && (!last || !isSimilar(last, cleaned))) {
+                ttsQueue.push(cleaned);
+              }
+            });
             spokenLen += sentences.join('').length;
             ensureTTSRunning();
           }
@@ -1065,7 +1092,11 @@ async function sendVoiceMessage(text) {
     }
 
     const remaining = fullText.slice(spokenLen).trim();
-    if (remaining) { ttsQueue.push(remaining); ensureTTSRunning(); }
+    if (remaining) {
+      const cleaned = stripMarkdownForSpeech(remaining);
+      if (cleaned.length >= 6) ttsQueue.push(cleaned);
+      ensureTTSRunning();
+    }
     if (fullText) {
       messages.push({ role: 'assistant', content: fullText });
       saveMessages();
@@ -1091,12 +1122,13 @@ function extractSentences(text) {
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     buf += ch;
-    const isDelimiter = '。！？；\n!?'.includes(ch);
-    const isEnglishPeriod = ch === '.' && (i + 1 >= text.length || text[i + 1] === ' ' || text[i + 1] === '\n');
-    if (isDelimiter || isEnglishPeriod) {
+    const isCjkEnd = '。！？；…\n'.includes(ch);
+    // 英文句号：后面必须是空格或换行或结尾才算句末（排除 e.g. 这类缩写）
+    const isEnPeriod = ch === '.' && (i + 1 >= text.length || /[\s\n]/.test(text[i + 1]));
+    if (isCjkEnd || isEnPeriod) {
       const s = buf.trim();
-      // 至少包含 6 个有效字符（中文/英文字母）才发送，防止单词级碎片
-      const contentChars = s.replace(/[。！？；…、，,.:;!?'"\-—()（）\[\]【】\s\n\r]/g, '');
+      // 有效字符 = 中文/字母/数字，排除标点和 markdown 语法符号（* # > - + 1. 编号等）
+      const contentChars = s.replace(/[。！？；…、，,.:;!?'"\-—()（）\[\]【】\s\n\r#*>=+<>/\\|~`]/g, '');
       if (s && contentChars.length >= 6) {
         sentences.push(s);
       } else if (contentChars.length > 0) {
@@ -1109,7 +1141,7 @@ function extractSentences(text) {
   }
   // 缓冲区超过 120 字时强制送出
   const s = buf.trim();
-  const cc = s.replace(/[。！？；…、，,.:;!?'"\-—()（）\[\]【】\s\n\r]/g, '');
+  const cc = s.replace(/[。！？；…、，,.:;!?'"\-—()（）\[\]【】\s\n\r#*>=+<>/\\|~`]/g, '');
   if (s && cc.length >= 6) sentences.push(s);
   return sentences;
 }
@@ -1164,19 +1196,45 @@ function ensureTTSRunning() {
   if (!ttsPlaying && ttsQueue.length > 0) playNextTTS();
 }
 
+// 简单相似度：两句话公共子串占比 ≥ 70% 视为重复（防止模型自我重复）
+function isSimilar(a, b) {
+  const s = (x) => x.replace(/\s/g, '');
+  const A = s(a), B = s(b);
+  if (A.length < 4 || B.length < 4) return false;
+  // 快速判断：短的是长的子串 → 高度重复
+  if (A.includes(B) || B.includes(A)) return true;
+  // 计算最长公共子序列近似
+  const shorter = A.length < B.length ? A : B;
+  const longer = A.length < B.length ? B : A;
+  let maxLen = 0;
+  for (let len = shorter.length; len >= 4; len--) {
+    for (let i = 0; i <= shorter.length - len; i++) {
+      if (longer.includes(shorter.slice(i, i + len))) {
+        maxLen = len; break;
+      }
+    }
+    if (maxLen > 0) break;
+  }
+  return maxLen / shorter.length >= 0.7;
+}
+
 /** 去掉语音朗读时的 Markdown 标记（与 lib/speech.js 同逻辑的内联副本） */
 function stripMarkdownForSpeech(text) {
   return String(text || '')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1') // 链接（先于括号规则）
-    .replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '')
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/^#{1,6}\s*/gm, '')
-    .replace(/\*\*([^*]*)\*\*/g, '$1')
-    .replace(/\*([^*]*)\*/g, '$1')
-    .replace(/^[-*+]\s+/gm, '')
-    .replace(/^\d+[.、]\s*/gm, '')
-    .replace(/^>\s*/gm, '')
+    // 链接（先于括号规则，避免 (url) 先被剥掉剩孤儿 [text]
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/```[\s\S]*?```/g, ' ')     // 代码块
+    .replace(/`([^`]*)`/g, '$1')          // 行内代码
+    .replace(/（[^）]*）/g, '')           // 全角括号注释
+    .replace(/\([^)]*\)/g, '')            // 半角括号
+    .replace(/\|/g, '')                   // 表格竖线
+    .replace(/^#{1,6}\s*/gm, '')          // 标题
+    .replace(/\*\*([^*]*)\*\*/g, '$1')    // 加粗
+    .replace(/\*([^*]*)\*/g, '$1')        // 斜体
+    .replace(/^[-*+]\s+/gm, '')           // 无序列表
+    .replace(/^\d+[.、]\s*/gm, '')        // 有序列表
+    .replace(/^>\s*/gm, '')               // 引用
+    .replace(/[\[\]]/g, '')               // 残余方括号
     .replace(/\s+/g, ' ')
     .trim();
 }
