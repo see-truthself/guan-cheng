@@ -19,7 +19,18 @@ try {
   const { execSync } = require('child_process');
   const where = execSync('where ffmpeg', { encoding: 'utf8' }).split('\n')[0].trim();
   if (where && fs.existsSync(where)) FFMPEG_PATH = where;
-} catch (e) { /* fallback to PATH */ }
+} catch (e) { /* 下面用已知路径兜底 */ }
+
+// where 找不到时兜底：WinGet Links 等常见安装路径（见 docs/ops-notes.md）
+if (FFMPEG_PATH === 'ffmpeg') {
+  const candidates = [
+    path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe'),
+    'C:\\ffmpeg\\bin\\ffmpeg.exe',
+  ];
+  for (const c of candidates) {
+    if (c && fs.existsSync(c)) { FFMPEG_PATH = c; break; }
+  }
+}
 app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
