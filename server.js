@@ -293,7 +293,7 @@ async function postRound(res, { currentState, userText, fullResponse, skipL3, us
   }
 
   if (userText || fullResponse) {
-    try { session.saveSessionTurn({ user: userText, assistant: fullResponse }); }
+    try { session.saveSessionTurn({ user: userText, assistant: fullResponse }, DATA_DIR); }
     catch (e) { console.error('会话保存失败:', e.message); }
   }
 }

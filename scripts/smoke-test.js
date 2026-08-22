@@ -560,6 +560,21 @@ function testObsidianWalkRecursive() {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
+function testSessionFollowsDataDir() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-session-'));
+  const dataDir = path.join(tempRoot, 'data');
+  const session = require(path.join(root, 'lib', 'session'));
+
+  session.saveSessionTurn({ user: '你好', assistant: '在呢' }, dataDir);
+  const fp = session.getSessionPath(dataDir);
+  assert.ok(fp.startsWith(dataDir), 'session 路径应跟随注入的 dataDir');
+  assert.ok(fs.existsSync(fp), 'session 文件应写入注入的 dataDir');
+  assert.match(session.getWarmUpContext(5, dataDir), /你好/);
+
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -585,6 +600,7 @@ const tests = [
   testMemoryEntrySanitizer,
   testObsidianSyncIsExplicitAndKeepsL3,
   testPersonaPromptUnifiedAcrossEntries,
+  testSessionFollowsDataDir,
   testPersonaPromptIncludesModeLayers,
   testCliSoulLoopBuildsSharedPersona,
   testAgentFunctionCallingLoop,
