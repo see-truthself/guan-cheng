@@ -575,6 +575,48 @@ function testSessionFollowsDataDir() {
   fs.rmSync(tempRoot, { recursive: true, force: true });
 }
 
+function testDistillBroaderSignals() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-distill-'));
+  const dataDir = path.join(tempRoot, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const maintain = require(path.join(root, 'lib', 'maintain'));
+  const now = Date.now();
+  const lines = [
+    JSON.stringify({ id: 'a', timestamp: now, type: 'conversation', role: 'user', content: '我明天要去北京出差。' }),
+    JSON.stringify({ id: 'b', timestamp: now, type: 'conversation', role: 'user', content: '我妈今天住院了，我很担心。' }),
+  ];
+  fs.writeFileSync(path.join(dataDir, 'events.jsonl'), `${lines.join('\n')}\n`);
+
+  const r = maintain.distill(dataDir, { days: 7, dryRun: true });
+  const contents = r.candidates.map(c => c.content).join('|');
+  assert.match(contents, /北京/, '行程信息应被蒸馏');
+  assert.match(contents, /住院/, '家人健康信息应被蒸馏');
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
+function testConfidantCache() {
+  const persona = require(path.join(root, 'lib', 'persona'));
+  const a = persona.loadConfidant(root, 'chat');
+  const b = persona.loadConfidant(root, 'chat');
+  assert.strictEqual(a, b, 'loadConfidant 应命中缓存返回同一对象');
+}
+
+function testWarmUpSkippedOnEmptyQuery() {
+  const os = require('os');
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-warmup-'));
+  const dataDir = path.join(tempRoot, 'data');
+  fs.mkdirSync(path.join(dataDir, 'sessions'), { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'sessions', 'current.jsonl'), `${JSON.stringify({ user: '你好', assistant: '在呢' })}\n`);
+
+  const { buildPersonaPrompt } = require(path.join(root, 'lib', 'persona'));
+  const p1 = buildPersonaPrompt({ projectRoot: root, dataDir, userQuery: '', includeWarmUp: true });
+  assert.doesNotMatch(p1, /在呢/, '空 query 时 warm-up 应跳过（recall 已含最近对话）');
+  const p2 = buildPersonaPrompt({ projectRoot: root, dataDir, userQuery: '北京', includeWarmUp: true });
+  assert.match(p2, /在呢/, '非空 query 时 warm-up 应保留');
+  fs.rmSync(tempRoot, { recursive: true, force: true });
+}
+
 function readJsonFrom(dataDir, name) {
   return JSON.parse(fs.readFileSync(path.join(dataDir, name), 'utf8'));
 }
@@ -601,6 +643,9 @@ const tests = [
   testObsidianSyncIsExplicitAndKeepsL3,
   testPersonaPromptUnifiedAcrossEntries,
   testSessionFollowsDataDir,
+  testDistillBroaderSignals,
+  testConfidantCache,
+  testWarmUpSkippedOnEmptyQuery,
   testPersonaPromptIncludesModeLayers,
   testCliSoulLoopBuildsSharedPersona,
   testAgentFunctionCallingLoop,
