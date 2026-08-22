@@ -299,6 +299,9 @@ function testServerUsesIntentRouter() {
   assert.match(cliSource, /allowedToolsFor\(intent\)/);
   // Web 壳不挂 shell
   assert.match(source, /filter\(t => t !== 'shell'\)/);
+  // L4（Obsidian）按意图门控：闲聊/情感不扫 vault
+  assert.match(source, /wantsKnowledge/);
+  assert.match(source, /wantsKnowledge \? obsidianRetrieval\.retrieve/);
 }
 
 function testMaintainDistillDedupeArchive() {

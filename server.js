@@ -323,8 +323,12 @@ app.post('/api/chat', async (req, res) => {
   const currentState = state.loadState();
   const stateBlock = state.formatStateBlock(currentState);
 
-  // 实时检索 Obsidian L4
-  const l4Context = obsidianRetrieval.retrieve(userText, 1);
+  // 意图路由先行（L4 检索依赖它，Agent 路径也复用）
+  const intent = classify(userText);
+
+  // L4（Obsidian）只在意图挂载 knowledge 工具时检索，闲聊/情感不扫 vault（省时省 token）
+  const wantsKnowledge = allowedToolsFor(intent).includes('knowledge');
+  const l4Context = wantsKnowledge ? obsidianRetrieval.retrieve(userText, 1) : '';
   const l4Block = l4Context ? `【你的思考记录】\n${l4Context}` : '';
 
   // 语音模式：口语化约束，抑制 Markdown 与长篇（语音走非 Agent 路径）
@@ -351,8 +355,7 @@ app.post('/api/chat', async (req, res) => {
       // ── Agent 模式 ──
       const baseSystem = buildSystemPrompt('', '', stateBlock, userText, l4Block) + voiceSuffix;
 
-      // 意图路由：按输入挂载工具白名单；Web 壳不挂 shell（shell 属于终端壳）
-      const intent = classify(userText);
+      // 工具白名单：Web 壳不挂 shell（shell 属于终端壳）
       const allowedTools = allowedToolsFor(intent).filter(t => t !== 'shell');
       console.log(`[router] ${userText.slice(0, 24)} → ${intent} [${allowedTools.join(', ') || '无工具'}]`);
 
