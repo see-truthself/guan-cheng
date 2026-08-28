@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>观澄</title>
 <link rel="stylesheet" href="css/style.css">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;700&display=swap" rel="stylesheet">
 </head>
 <body>
 
@@ -21,7 +22,7 @@
 <!-- ================================================================ -->
 <!--  通话模式                                                        -->
 <!-- ================================================================ -->
-<div id="callMode" class="mode call-container state-idle">
+<div id="callMode" class="mode call-container state-idle hidden">
   <div class="call-avatar-wrap" id="avatarWrap">
     <canvas id="inkAvatar"></canvas>
   </div>
@@ -44,18 +45,63 @@
 <!-- ================================================================ -->
 <!--  聊天模式                                                        -->
 <!-- ================================================================ -->
-<div id="chatMode" class="mode chat-container hidden">
-  <div class="chat-header">
-    <span class="deco">「</span>
-    <div class="chat-ink-mini-wrap" id="chatInkMiniWrap">
-      <canvas id="chatInkMini" width="72" height="72"></canvas>
+<div id="chatMode" class="mode chat-container">
+  <!-- 侧栏：心/能力/记忆/项目 -->
+  <div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+      <div class="sidebar-face-wrap" id="chatFaceWrap">
+        <canvas id="chatFaceCanvas" width="128" height="128"></canvas>
+      </div>
+      <div class="sidebar-header-text">
+        <span class="sidebar-title">观澄</span>
+      </div>
+      <button type="button" class="sidebar-toggle" id="sidebarToggleClose" title="收起侧栏">✕</button>
     </div>
+    <div class="sidebar-body" id="sidebarBody">
+      <!-- 心跳脉冲 -->
+      <div class="sb-section" id="sbHeart">
+        <div class="sb-section-header" data-section="heart"><span class="arrow">▾</span>心</div>
+        <div class="sb-section-content" data-section-content="heart">
+          <div class="sb-heart-pulse"><canvas id="sbHeartCanvas" width="200" height="60"></canvas></div>
+          <div class="sb-heart-info" id="sbHeartInfo">平静 · 50</div>
+        </div>
+      </div>
+      <!-- 能力树 -->
+      <div class="sb-section" id="sbAbilities">
+        <div class="sb-section-header" data-section="abilities"><span class="arrow">▾</span>能力</div>
+        <div class="sb-section-content" data-section-content="abilities"></div>
+      </div>
+      <!-- 记忆档案 -->
+      <div class="sb-section" id="sbMemory">
+        <div class="sb-section-header" data-section="memory"><span class="arrow">▾</span>记忆</div>
+        <div class="sb-section-content" data-section-content="memory"></div>
+      </div>
+      <!-- 项目 -->
+      <div class="sb-section" id="sbProjects">
+        <div class="sb-section-header" data-section="projects"><span class="arrow">▾</span>项目</div>
+        <div class="sb-section-content" data-section-content="projects"></div>
+      </div>
+      <!-- 技能 & 工具 -->
+      <div class="sb-section" id="sbSkills">
+        <div class="sb-section-header" data-section="skills"><span class="arrow">▾</span>技能</div>
+        <div class="sb-section-content" data-section-content="skills"></div>
+      </div>
+      <div class="sb-section" id="sbTools">
+        <div class="sb-section-header" data-section="tools"><span class="arrow">▾</span>工具</div>
+        <div class="sb-section-content" data-section-content="tools"></div>
+      </div>
+    </div>
+    <div class="sidebar-resize" id="sidebarResize"></div>
+  </div>
+
+  <div class="chat-main">
+  <div class="chat-header">
+    <button type="button" class="sidebar-open-btn" id="sidebarToggleOpen" title="展开侧栏">≡</button>
     <div class="chat-header-info">
       <h1>观澄</h1>
       <div class="sig">宣纸上游走的意识</div>
     </div>
-    <span class="deco">」</span>
-    <div class="chat-call-btn" id="toCallBtn">语音通话</div>
+    <div class="chat-call-btn" id="toCallBtn">面对面</div>
   </div>
 
   <div class="chat-area" id="chatArea">
@@ -63,22 +109,54 @@
       <div class="sword-deco">&#9675;</div>
       <blockquote>墨在纸上，你想写什么？</blockquote>
       <div class="divider"></div>
-      <p class="hint">不言时，我是一团墨。开口时，墨便成了字。</p>
+      <p class="hint">不言时，我是一团墨。开口时，墨便成了字。需要时，我会去翻笔记、望向窗外。</p>
     </div>
   </div>
 
   <div class="chat-input-area">
     <div class="chat-input-wrap">
-      <textarea id="msgInput" placeholder="想说点什么..." rows="1"></textarea>
+      <textarea id="msgInput" placeholder="想说点什么…查天气、翻笔记也可以" rows="1"></textarea>
       <button class="chat-send-btn" id="sendBtn" title="发送">
         <canvas id="sendInkCanvas" width="76" height="76"></canvas>
       </button>
     </div>
+    <!-- 工具展开面板 -->
+    <div class="tool-panel hidden" id="toolPanel">
+      <div class="tool-panel-body" id="toolPanelBody"></div>
+    </div>
+    <div class="chat-tools">
+      <button type="button" class="chat-tool-btn" id="newChatBtn" title="新对话"><span class="ct-icon">✦</span><span class="ct-label">新对话</span></button>
+      <button type="button" class="chat-tool-btn" id="toolUpload" title="上传文档"><span class="ct-icon">📎</span><span class="ct-label">上传</span></button>
+      <button type="button" class="chat-tool-btn" id="toolSearch" title="浏览器搜索"><span class="ct-icon">🌐</span><span class="ct-label">浏览器</span><span class="tool-toggle on" id="searchToggle"></span></button>
+      <button type="button" class="chat-tool-btn" id="toolKnowledge" title="知识库（待接入）"><span class="ct-icon">📖</span><span class="ct-label">知识库</span></button>
+      <button type="button" class="chat-tool-btn" id="toolMcp" title="MCP"><span class="ct-icon">⚡</span><span class="ct-label">MCP</span><span class="tool-toggle" id="mcpToggle"></span></button>
+      <button type="button" class="chat-tool-btn" id="toolHistory" title="对话记录"><span class="ct-icon">☰</span><span class="ct-label">记录</span></button>
+    </div>
+  <!-- 历史面板浮层 -->
+  <div class="history-panel hidden" id="historyPanel">
+    <div class="history-panel-header">
+      <span>对话记录</span>
+      <button type="button" id="historyPanelClose">✕</button>
+    </div>
+    <div class="history-panel-body" id="historyPanelBody"></div>
   </div>
+  </div>
+  </div><!-- /.chat-main -->
 </div>
 
 <script src="js/ink-engine.js"></script>
-<script src="js/call-state.js"></script>
+<script src="js/senses/eye.js"></script>
+<script src="js/rhythm.js"></script>
+<script src="js/voice/bus.js"></script>
+<!-- 通话系统：按依赖顺序加载 -->
+<script src="js/call/state.js"></script>
+<script src="js/call/sessions.js"></script>
+<script src="js/call/sense.js"></script>
+<script src="js/call/greet.js"></script>
+<script src="js/call/machine.js"></script>
+<script src="js/call/ear.js"></script>
+<script src="js/call/mouth.js"></script>
+<script src="js/sidebar.js"></script>
 <script src="js/chat.js"></script>
 <script src="js/app.js"></script>
 </body>

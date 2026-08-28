@@ -4,6 +4,7 @@ const path = require('path');
 const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
+const LOCAL_TMP = path.join(root, '.tmp');
 
 function readJson(relativePath) {
   return JSON.parse(fs.readFileSync(path.join(root, relativePath), 'utf8'));
@@ -64,7 +65,15 @@ async function testDesktopServerHealthProbe() {
 function testBrowserScriptBundleSyntax() {
   const scripts = [
     'public/js/ink-engine.js',
-    'public/js/call-state.js',
+    'public/js/senses/eye.js',
+    'public/js/rhythm.js',
+    'public/js/voice/bus.js',
+    'public/js/call/state.js',
+    'public/js/call/sense.js',
+    'public/js/call/greet.js',
+    'public/js/call/machine.js',
+    'public/js/call/ear.js',
+    'public/js/call/mouth.js',
     'public/js/chat.js',
     'public/js/app.js',
   ];
@@ -79,6 +88,18 @@ function testWebChatUsesSafeAgentMode() {
   assert.match(chat, /useAgent\s*:\s*true/);
   assert.match(chat, /data\.type\s*===\s*['"]knowledge['"]/);
   assert.match(chat, /data\.type\s*===\s*['"]tool['"]/);
+  assert.match(chat, /tool-trace/);
+  assert.match(chat, /chatAbort/);
+  const callMouth = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'mouth.js'), 'utf8');
+  assert.match(callMouth, /useAgent:\s*true/);
+  const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  assert.match(server, /'knowledge'/);
+  assert.match(server, /'browser'/);
+  assert.match(server, /phase: 'start'/);
+  assert.match(server, /【手足】/);
+  const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+  assert.match(html, /id="chatMode"[^>]*chat-container/);
+  assert.doesNotMatch(html, /id="chatMode"[^>]*hidden/);
 }
 
 function testWebAgentToolScope() {
@@ -102,9 +123,9 @@ function testKnowledgeResultCarriesSources() {
 }
 
 function testDashscopeTtsWaitsForPlaybackEnd() {
-  const callState = fs.readFileSync(path.join(root, 'public/js/call-state.js'), 'utf8');
-  assert.ok(!callState.includes('audio.play().then(resolve)'));
-  assert.match(callState, /audio\.onended\s*=\s*\(\)\s*=>[\s\S]*resolve\(\)/);
+  const mouth = fs.readFileSync(path.join(root, 'public/js/call/mouth.js'), 'utf8');
+  assert.ok(!mouth.includes('audio.play().then(resolve)'));
+  assert.match(mouth, /audio\.onended\s*=\s*\(\)\s*=>[\s\S]*resolve\(\)/);
 }
 
 function testChatInputSanitizer() {
@@ -139,7 +160,7 @@ function testMemoryEntrySanitizer() {
 
 function testObsidianSyncIsExplicitAndKeepsL3() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-memory-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-memory-'));
   const vault = path.join(tempRoot, 'vault');
   const dataDir = path.join(tempRoot, 'data');
   const profilePath = path.join(vault, '00.系统', 'agent', 'user.md');
@@ -180,7 +201,7 @@ function testPersonaPromptUnifiedAcrossEntries() {
 
 function testPersonaPromptIncludesModeLayers() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-persona-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-persona-'));
   const dataDir = path.join(tempRoot, 'data');
   fs.mkdirSync(dataDir, { recursive: true });
 
@@ -297,7 +318,7 @@ function testServerUsesIntentRouter() {
   assert.match(source, /allowedToolsFor\(intent\)/);
   assert.match(cliSource, /classify\(userInput\)/);
   assert.match(cliSource, /allowedToolsFor\(intent\)/);
-  // Web 壳不挂 shell
+  // Web 壳不挂 shell；Agent 路径额外并上 knowledge + browser
   assert.match(source, /filter\(t => t !== 'shell'\)/);
   // L4（Obsidian）按意图门控：闲聊/情感不扫 vault
   assert.match(source, /wantsKnowledge/);
@@ -306,7 +327,7 @@ function testServerUsesIntentRouter() {
 
 function testMaintainDistillDedupeArchive() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-maintain-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-maintain-'));
   const dataDir = path.join(tempRoot, 'data');
   fs.mkdirSync(dataDir, { recursive: true });
 
@@ -363,7 +384,7 @@ function testMaintainDistillDedupeArchive() {
 
 function testMaintainWriteReflection() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-reflect-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-reflect-'));
   const vault = path.join(tempRoot, 'vault');
   const maintain = require(path.join(root, 'lib', 'maintain'));
   const w = maintain.writeReflection({ vault, text: '今天聊了架构。' });
@@ -376,7 +397,7 @@ function testMaintainWriteReflection() {
 
 function testMaintainBackfillLegacyFingerprints() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-backfill-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-backfill-'));
   const dataDir = path.join(tempRoot, 'data');
   fs.mkdirSync(dataDir, { recursive: true });
 
@@ -454,7 +475,7 @@ function testStripMarkdownForSpeech() {
 }
 
 function testCallStateTtsNoReferenceError() {
-  const src = fs.readFileSync(path.join(root, 'public', 'js', 'call-state.js'), 'utf8');
+  const src = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'mouth.js'), 'utf8');
   const fn = src.slice(src.indexOf('function playDashScopeTTS'), src.indexOf('function waitForTTSComplete'));
   // done 必须先于使用声明，否则 30s 超时触发 TDZ/ReferenceError（历史崩溃点）
   const doneIdx = fn.indexOf('let done');
@@ -476,38 +497,145 @@ function testServerVoiceModeConstraint() {
   assert.match(src, /录音过短或为空/);
 }
 
+function testCallStateGenerationGuard() {
+  // 代际守卫在拆分后分散到多个文件，逐个断言
+  const state = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'state.js'), 'utf8');
+  const machine = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'machine.js'), 'utf8');
+  const mouth = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'mouth.js'), 'utf8');
+  const ear = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'ear.js'), 'utf8');
+
+  // 代际计数定义 + bumpGeneration 在 state.js
+  assert.match(state, /callGeneration\s*=\s*0/);
+  assert.match(state, /function bumpGeneration/);
+  // waitForTTSComplete 捕获代际（mouth.js）
+  const waitFn = mouth.slice(mouth.indexOf('function waitForTTSComplete'), mouth.indexOf('function waitForTTSComplete') + 1200);
+  assert.match(waitFn, /const gen = callGeneration/);
+  assert.match(waitFn, /resolve\(gen === callGeneration\)/);
+  // 挂断/启动在 machine.js 都递增代际
+  assert.match(machine, /function hangup\(\)[\s\S]{0,200}bumpGeneration\(\)/);
+  assert.match(machine, /function startCall\(\)[\s\S]{0,200}bumpGeneration\(\)/);
+  // 新一轮发言（mouth.js）与主动搭话（ear.js）递增代际
+  assert.match(mouth, /async function sendVoiceMessage[\s\S]{0,300}bumpGeneration\(\)/);
+  assert.match(ear, /async function sendProactiveMessage[\s\S]{0,200}bumpGeneration\(\)/);
+  // waitForTTSComplete 的调用点必须消费 fresh 布尔值
+  assert.match(mouth, /then\(\(fresh\)/);
+  // 问候冷却：startCall 冷却期内不再机械重复问候（machine.js）
+  assert.match(machine, /Date\.now\(\) - greetingCooldown < GREETING_COOLDOWN/);
+  // abortCurrentTTS 在 fetch 阶段即挂载（mouth.js）
+  const ttsFn = mouth.slice(mouth.indexOf('function playDashScopeTTS'), mouth.indexOf('function waitForTTSComplete'));
+  assert.match(ttsFn, /const controller = new AbortController/);
+  assert.match(ttsFn, /signal: controller\.signal/);
+  assert.match(ttsFn, /abortCurrentTTS = \(\) => \{\s*\n\s*if \(done\) return;\s*\n\s*done = true;\s*\n\s*controller\.abort\(\)/);
+}
+
 function testCallStateBargeIn() {
-  const src = fs.readFileSync(path.join(root, 'public', 'js', 'call-state.js'), 'utf8');
-  assert.match(src, /function armBargeIn/);
-  assert.match(src, /function interruptForUser/);
-  assert.match(src, /BARGE_THRESHOLD/);
-  // 状态驱动：SPEAKING 武装打断，其余解除
-  assert.match(src, /state === 'SPEAKING'\) armBargeIn\(\)/);
-  // startListening 在 SPEAKING/PROCESSING 先停音频（修边播边录的竞态）
-  assert.match(src, /stopSpeaking\(\);\s*\n\s*setCallState\('LISTENING'\)/);
+  const ear = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'ear.js'), 'utf8');
+  const mouth = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'mouth.js'), 'utf8');
+  assert.match(ear, /function armBargeIn/);
+  assert.match(ear, /function interruptForUser/);
+  assert.match(ear, /BARGE_THRESHOLD/);
+  // 状态驱动：SPEAKING 武装打断，其余解除（machine.js setCallState）
+  const machine = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'machine.js'), 'utf8');
+  assert.match(machine, /state === 'SPEAKING'\) armBargeIn\(\)/);
+  // startListening 在 SPEAKING/PROCESSING 先停音频（ear.js）
+  assert.match(ear, /stopSpeaking\(\);\s*\n\s*setCallState\('LISTENING'\)/);
   // 打断时复用现成的麦克风流，避免二次请求
-  assert.match(src, /function startVoiceRecording\(existingStream\)/);
+  assert.match(ear, /function startVoiceRecording\(existingStream\)/);
   // 持续判定：连续帧超阈值才触发（过滤 TTS 回声毛刺）
-  assert.match(src, /BARGE_CONSECUTIVE\s*=\s*4/);
-  assert.match(src, /bargeHits\s*>=\s*BARGE_CONSECUTIVE/);
-  // 长文本切片：避免单次 TTS 合成超时
-  assert.match(src, /function splitLongText/);
-  assert.match(src, /splitLongText\(cleanText, 150\)/);
+  assert.match(ear, /BARGE_CONSECUTIVE\s*=\s*4/);
+  assert.match(ear, /bargeHits\s*>=\s*BARGE_CONSECUTIVE/);
+  // 长文本切片：避免单次 TTS 合成超时（mouth.js）
+  assert.match(mouth, /function splitLongText/);
+  assert.match(mouth, /splitLongText\(cleanText, 150\)/);
   // 打断默认关闭（回声消除不可靠会自断）+ 中止当前 TTS 防叠音
-  assert.match(src, /BARGE_ENABLED\s*=\s*false/);
-  assert.match(src, /if \(!BARGE_ENABLED\) return/);
-  assert.match(src, /abortCurrentTTS/);
+  assert.match(ear, /BARGE_ENABLED\s*=\s*false/);
+  assert.match(ear, /if \(!BARGE_ENABLED\) return/);
+  assert.match(mouth, /abortCurrentTTS/);
 }
 
 function testChatStripsMarkdown() {
-  const src = fs.readFileSync(path.join(root, 'public', 'js', 'chat.js'), 'utf8');
-  assert.match(src, /function stripMarkdownForSpeech/);
-  assert.match(src, /stripMarkdownForSpeech\(content\)/);
-  assert.match(src, /stripMarkdownForSpeech\(fullText\)/);
+  const chat = fs.readFileSync(path.join(root, 'public', 'js', 'chat.js'), 'utf8');
+  // stripMarkdownForSpeech 唯一版本在 call/mouth.js，chat.js 通过 window 共享，不再重复定义
+  assert.doesNotMatch(chat, /function stripMarkdownForSpeech/);
+  assert.match(chat, /stripMarkdownForSpeech\(content\)/);
+  assert.match(chat, /stripMarkdownForSpeech\(fullText\)/);
+  const mouth = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'mouth.js'), 'utf8');
+  assert.match(mouth, /function stripMarkdownForSpeech/);
+  assert.match(mouth, /window\.stripMarkdownForSpeech\s*=\s*stripMarkdownForSpeech/);
 }
 
 function testVoiceStateMachine() {
   require(path.join(root, 'scripts', 'test-voice-state-machine.js')).run();
+}
+
+function testEye() {
+  require(path.join(root, 'scripts', 'test-eye.js')).run();
+}
+
+function testEyeWiredToCallState() {
+  const sense = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'sense.js'), 'utf8');
+  // 眼已接线：sense.js 用 GuanchengEye 而非内联 frameHasContent/MOTION_THRESHOLD
+  assert.match(sense, /GuanchengEye\.createEye/);
+  assert.match(sense, /cameraEye\.observe/);
+  assert.match(sense, /GuanchengEye\.EVENTS\.(APPEARED|LEFT|MOVING|STILL_PRESENT)/);
+  // 旧的重复实现已移除
+  assert.doesNotMatch(sense, /function frameHasContent/);
+  assert.doesNotMatch(sense, /const MOTION_THRESHOLD/);
+  assert.doesNotMatch(sense, /let wasCameraPresent/);
+  // lib/senses/eye.js 现在是 re-export 兼容层，指向 public 版
+  const libEye = fs.readFileSync(path.join(root, 'lib', 'senses', 'eye.js'), 'utf8');
+  assert.match(libEye, /public\/js\/senses\/eye\.js/);
+}
+
+function testPostLlmCheckWired() {
+  const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  assert.match(server, /require\('\.\/lib\/postLlmCheck\.js'\)/);
+  assert.match(server, /postLlmCheck\(fullResponse/);
+  assert.match(server, /selfCorrectionHint/);
+  assert.match(server, /【自我修正】/);
+}
+
+function testBuildSystemPromptParamsAligned() {
+  // 防运行时 ReferenceError：buildSystemPrompt 签名参数与调用点必须一致。
+  // 曾发生「函数内部引用 skillBlock 但签名和调用点都没传」，语法检查抓不到，运行时才崩。
+  const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+
+  // 1. 提取函数签名，确认声明了 skillBlock 参数
+  const sigMatch = server.match(/function buildSystemPrompt\(([^)]*)\)/);
+  assert.ok(sigMatch, 'buildSystemPrompt 函数必须存在');
+  const sigParams = sigMatch[1].split(',').map(s => s.trim().split('=')[0].trim());
+  assert.ok(sigParams.includes('skillBlock'), 'buildSystemPrompt 签名必须声明 skillBlock 参数');
+
+  // 2. 函数体内引用的顶层局部变量（skillBlock 等）必须出现在签名里
+  const fnBody = server.slice(server.indexOf('function buildSystemPrompt'), server.indexOf('// ===== /api/asr'));
+  const usedInBody = /skillBlock/.test(fnBody) ? 'skillBlock' : null;
+  if (usedInBody && !sigParams.includes(usedInBody)) {
+    assert.fail(`buildSystemPrompt 体内引用了 ${usedInBody} 但签名未声明，会抛 ReferenceError`);
+  }
+
+  // 3. 两处调用点必须把 skillBlock 作为第 8 个参数传入
+  const callSites = server.match(/buildSystemPrompt\([^)]*\)/g) || [];
+  assert.ok(callSites.length >= 2, '至少两处调用 buildSystemPrompt');
+  for (const call of callSites) {
+    const args = call.slice(call.indexOf('(') + 1, call.lastIndexOf(')')).split(',');
+    assert.ok(args.length >= 8, `调用点参数不足（${args.length}），skillBlock 未传入: ${call.slice(0, 60)}`);
+  }
+}
+
+function testHeart() {
+  require(path.join(root, 'scripts', 'test-heart.js')).run();
+}
+
+function testTime() {
+  require(path.join(root, 'scripts', 'test-time.js')).run();
+}
+
+function testRhythm() {
+  require(path.join(root, 'scripts', 'test-rhythm.js')).run();
+}
+
+function testPostLlmCheck() {
+  require(path.join(root, 'scripts', 'test-post-llm-check.js')).run();
 }
 
 function testVoiceQueue() {
@@ -547,7 +675,7 @@ function testVoiceQueue() {
 
 function testObsidianWalkRecursive() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-walk-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-walk-'));
   fs.mkdirSync(path.join(tempRoot, '技术Wiki', 'sources'), { recursive: true });
   fs.mkdirSync(path.join(tempRoot, '技术Wiki', 'entities'), { recursive: true });
   fs.mkdirSync(path.join(tempRoot, '技术Wiki', '.hidden'), { recursive: true });
@@ -565,7 +693,7 @@ function testObsidianWalkRecursive() {
 
 function testSessionFollowsDataDir() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-session-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-session-'));
   const dataDir = path.join(tempRoot, 'data');
   const session = require(path.join(root, 'lib', 'session'));
 
@@ -580,7 +708,7 @@ function testSessionFollowsDataDir() {
 
 function testDistillBroaderSignals() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-distill-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-distill-'));
   const dataDir = path.join(tempRoot, 'data');
   fs.mkdirSync(dataDir, { recursive: true });
   const maintain = require(path.join(root, 'lib', 'maintain'));
@@ -607,7 +735,7 @@ function testConfidantCache() {
 
 function testWarmUpSkippedOnEmptyQuery() {
   const os = require('os');
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'guancheng-warmup-'));
+  const tempRoot = fs.mkdtempSync(path.join(LOCAL_TMP, 'guancheng-warmup-'));
   const dataDir = path.join(tempRoot, 'data');
   fs.mkdirSync(path.join(dataDir, 'sessions'), { recursive: true });
   fs.writeFileSync(path.join(dataDir, 'sessions', 'current.jsonl'), `${JSON.stringify({ user: '你好', assistant: '在呢' })}\n`);
@@ -663,10 +791,19 @@ const tests = [
   testStripMarkdownForSpeech,
   testCallStateTtsNoReferenceError,
   testServerVoiceModeConstraint,
+  testCallStateGenerationGuard,
   testCallStateBargeIn,
   testChatStripsMarkdown,
   testVoiceStateMachine,
   testVoiceQueue,
+  testEye,
+  testEyeWiredToCallState,
+  testPostLlmCheckWired,
+  testBuildSystemPromptParamsAligned,
+  testHeart,
+  testTime,
+  testPostLlmCheck,
+  testRhythm,
 ];
 
 (async () => {

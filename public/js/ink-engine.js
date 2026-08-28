@@ -308,11 +308,11 @@ function drawMiniInk(canvas, seed, isAnimated, mini_state) {
   render();
 }
 
-// 头部 Mini 墨迹（始终动画）
+// 头部面对面墨迹（始终动画）
 let miniInkState = 'IDLE';
-(function initMiniInks() {
-  const headerCanvas = document.getElementById('chatInkMini');
-  if (headerCanvas) drawMiniInk(headerCanvas, Math.random() * 100, true, miniInkState);
+(function initFaceInk() {
+  const faceCanvas = document.getElementById('chatFaceCanvas');
+  if (faceCanvas) drawMiniInk(faceCanvas, Math.random() * 100, true, miniInkState);
 })();
 
 // 发送按钮墨迹（静态）

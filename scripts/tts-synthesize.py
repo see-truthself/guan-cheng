@@ -32,6 +32,27 @@ if not text:
     print(json.dumps({"ok": False, "error": "empty text"}))
     sys.exit(1)
 
+# 解析命令行参数：--rate / --volume（Node.js 从心的 TTS 参数映射透传）
+cli_rate = None
+cli_volume = None
+i = 2
+while i < len(sys.argv):
+    if sys.argv[i] == '--rate' and i + 1 < len(sys.argv):
+        try: cli_rate = float(sys.argv[i + 1])
+        except: pass
+        i += 2
+    elif sys.argv[i] == '--volume' and i + 1 < len(sys.argv):
+        try: cli_volume = float(sys.argv[i + 1])
+        except: pass
+        i += 2
+    else:
+        i += 1
+
+# rate：CLI 参数 > 环境变量 > 默认 1.0
+effective_rate = cli_rate if cli_rate is not None else rate
+# volume：CLI 参数 > 默认 50（SDK volume 值域 0-100）
+effective_volume = cli_volume if cli_volume is not None else 50
+
 # 过滤太短/纯标点的文本
 clean = text.strip().strip('。！？；…、，,.:;!?\'"\\-— \n\r\t')
 if len(clean) < 2:
@@ -39,7 +60,7 @@ if len(clean) < 2:
     sys.stdout.buffer.write(b'')
     sys.exit(0)
 
-synth = SpeechSynthesizer(model=model, voice=voice_id, speech_rate=rate)
+synth = SpeechSynthesizer(model=model, voice=voice_id, speech_rate=effective_rate, volume=effective_volume)
 audio = synth.call(text[:1000])
 if audio is None:
     print(json.dumps({"ok": False, "error": "TTS returned no audio"}), file=sys.stderr)

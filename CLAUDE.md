@@ -31,8 +31,8 @@ npm.cmd run desktop # Electron 桌面壳
 ```text
 三个壳（共用同一内核）：
   Web      public/index.html（宣纸水墨 UI）
+             ├─ 聊天模式（默认）：textarea -> /api/chat SSE，支持停笔/工具过程可视化
              ├─ 通话模式：MediaRecorder -> /api/asr -> /api/chat SSE -> TTS queue
-             ├─ 聊天模式：textarea -> /api/chat SSE
              └─ 墨迹 Canvas：随状态变化
   CLI      cli/cli.js -> cli/soul/loop.js（ESM 适配器，委托内核）
   Desktop  desktop/main.js（Electron，加载本地服务）
@@ -44,18 +44,48 @@ npm.cmd run desktop # Electron 桌面壳
   ├─ lib/token-meter.js      token 用量估算与记录（data/token-usage.jsonl）
   ├─ lib/maintain.js         记忆维护：蒸馏/去重/归档/token 周报/体检/反思（L4 回流）
   ├─ lib/harness/            工具注册表（knowledge / shell / browser）
-  ├─ lib/llm.js              StepFun LLM 客户端（streamChat / streamRaw / complete，统一 token 埋点）
+  ├─ lib/llm.js              LLM 客户端（streamChat / streamRaw / complete，统一 token 埋点）
   ├─ lib/memory/             三层记忆：L1 画像 / L2 经验 / L3 对话（events.jsonl 单一事实源 + BM25 召回 + Obsidian 同步）
   ├─ lib/state.js            关系状态
   ├─ lib/session.js          会话 warm-up
-  └─ lib/obsidian-retrieval.js  Obsidian 知识检索（L4）
+  ├─ lib/obsidian-retrieval.js  Obsidian 知识检索（L4）
+  │
+  │  —— 器官层（纯逻辑，零浏览器依赖，可单测）——
+  ├─ lib/heart.js            心：情绪状态机 + 衰减 + 涌现 + TTS 参数映射
+  ├─ lib/time.js             时间感：时段/重逢/沉默检测/主动搭话策略
+  ├─ lib/postLlmCheck.js     回复质检：检出「作为AI」等出戏话，下一轮温和修正
+  ├─ lib/daily-rhythm.js     日节律：早间简报 + 晚间复盘
+  ├─ lib/project-state.js    项目状态追踪（「我在做什么」）
+  ├─ lib/skill-tree.js       技能树（「我会什么」+ 熟练度）
+  ├─ lib/flash-ideas.js      闪念捕捉（灵光一现 → 可升格 L2，过期遗忘）
+  ├─ lib/preLlmCheck.js      前置检查（闲聊免 LLM 快速应答）
+  ├─ lib/voice/              语音纯逻辑（state-machine / queue）
+  └─ lib/senses/eye.js       眼：摄像头帧差判定（re-export 到 public 版）
 
-server.js（503 行）
+server.js（766 行）
   ├─ StepFun 云端 LLM
-  ├─ /api/chat，SSE 流式对话（Agent 模式，allowedTools: [knowledge]）
+  ├─ /api/chat，SSE 流式对话（Agent 模式，Web 壳挂 knowledge + browser）
   ├─ /api/asr，StepFun 语音识别（前端 base64 JSON 传输）
-  ├─ /api/dashscope-tts，DashScope CosyVoice 声音复刻
+  ├─ /api/dashscope-tts，DashScope CosyVoice（透传 heart 的 rate/volume）
+  ├─ /api/rhythm，对话节奏判断（沉默时「该不该接话」的 LLM 轻量兜底）
+  ├─ /api/heart，心状态（前端读情绪 + TTS 参数）
+  ├─ /api/project，项目状态；/api/flash，闪念；/api/skills，技能树
+  ├─ /api/morning-brief，早间简报；/api/evening-review，晚间复盘
   └─ /api/health，健康检查
+
+前端 public/js/（浏览器脚本，无构建工具，按 <script> 顺序加载）：
+  ├─ ink-engine.js           墨迹渲染
+  ├─ senses/eye.js           眼（UMD-lite，纯逻辑）
+  ├─ rhythm.js               对话节奏决策（纯逻辑）
+  ├─ voice/bus.js            器官事件总线（GCBus，暂未接线）
+  ├─ call/state.js           通话系统共享状态（唯一真相源）
+  ├─ call/sense.js           眼：摄像头感知
+  ├─ call/greet.js           问候
+  ├─ call/machine.js         脑：状态机 + 接听/挂断
+  ├─ call/ear.js             耳：录音 + ASR + 打断 + 沉默节奏
+  ├─ call/mouth.js           嘴：TTS 队列 + 字幕 + 发送 + stripMarkdown
+  ├─ chat.js                 文字聊天（停笔/工具过程可视化）
+  └─ app.js                  模式切换
 ```
 
 ## 关键设计
@@ -80,6 +110,6 @@ server.js（503 行）
 
 - Express 5.x，不是 4.x。
 - `.env` / `.env.local` 已 gitignore，密钥只放本地环境变量。
-- `public/index.html` 已经偏大，继续加功能前优先拆分。
+- `public/js/call/` 是非模块脚本，靠 `var` 挂 window + `<script>` 顺序通信（state → sense → greet → machine → ear → mouth）。加文件或改依赖顺序时，先更新 `public/index.html` 的加载顺序，再跑 `npm run smoke`（`testBrowserScriptBundleSyntax` 会拼成单 bundle 检查重名声明）。
 - 提交时机：一个可验证的步骤完成后提交一次；运行时数据（events/l1/l2/l3/state/sessions）不入 git。
 - 环境事实（ffmpeg 路径、Node 版本等）记在 [docs/ops-notes.md](docs/ops-notes.md)，改环境就更新它。

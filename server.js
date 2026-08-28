@@ -65,18 +65,60 @@ const TTS_PYTHON =
 
 const memory = require('./lib/memory/index.js');
 const state = require('./lib/state.js');
+const projectState = require('./lib/project-state.js');
+const flashIdeas = require('./lib/flash-ideas.js');
+const dailyRhythm = require('./lib/daily-rhythm.js');
+const skillTree = require('./lib/skill-tree.js');
 const { preLlmCheck } = require('./lib/preLlmCheck.js');
+const { postLlmCheck } = require('./lib/postLlmCheck.js');
 const session = require('./lib/session.js');
+const { createHeart } = require('./lib/heart.js');
+const { createTime } = require('./lib/time.js');
 const DATA_DIR = path.join(__dirname, 'data');
 
+// ===== 心 + 时间感（跨对话持久化）=====
+const heart = createHeart();
+const timeSense = createTime();
+const HEART_STATE_PATH = path.join(DATA_DIR, 'heart-state.json');
+
+// 启动时恢复心状态
+try {
+  if (fs.existsSync(HEART_STATE_PATH)) {
+    const saved = JSON.parse(fs.readFileSync(HEART_STATE_PATH, 'utf-8'));
+    heart.restore(saved);
+    // 启动时按真实间隔衰减一次
+    const elapsed = Date.now() - (saved.lastInteraction || Date.now());
+    if (elapsed > 60000) heart.decay(elapsed); // 超过1分钟才衰减
+    console.log('心状态已恢复:', heart.type, heart.score, '衰减', Math.round(elapsed / 60000), '分钟');
+  }
+} catch (e) { console.warn('心状态恢复失败，从默认开始:', e.message); }
+
+function saveHeartState() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(HEART_STATE_PATH, JSON.stringify(heart.getState(), null, 2), 'utf-8');
+  } catch (e) { console.error('心状态保存失败:', e.message); }
+}
+
+// 跨轮自我修正提示：上一轮回复被 postLlmCheck 检出问题时，下一轮注入温和提示
+let selfCorrectionHint = '';
+
 // ===== System Prompt（统一人格构造）=====
-function buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userQuery = '', l4Block = '') {
+function buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userQuery = '', l4Block = '', projectBlock = '', flashBlock = '', skillBlock = '') {
+  // 上一轮被检出的自我修正提示（用完即清，避免累积污染）
+  if (selfCorrectionHint) {
+    emotionBlock = (emotionBlock ? emotionBlock + '\n' : '') + `【自我修正】${selfCorrectionHint}`;
+    selfCorrectionHint = '';
+  }
+  // 项目状态 + 闪念 + 技能追加到 stateBlock（与 persona 结构对齐）
+  const extraBlock = [projectBlock, flashBlock, skillBlock].filter(Boolean).join('\n');
+  const combinedState = extraBlock ? (stateBlock ? stateBlock + '\n' + extraBlock : extraBlock) : stateBlock;
   return buildPersonaPrompt({
     projectRoot: __dirname,
     dataDir: DATA_DIR,
     mode: confidant?.currentMode || 'chat',
     userQuery,
-    stateBlock,
+    stateBlock: combinedState,
     emotionBlock,
     timeBlock,
     l4Block,
@@ -276,10 +318,22 @@ function sseDone(res) {
 }
 
 // ===== 共享：对话后处理（状态更新 + 记忆 + 会话持久化） =====
-async function postRound(res, { currentState, userText, fullResponse, skipL3, useAgent }) {
+async function postRound(res, { currentState, userText, fullResponse, skipL3, useAgent, intent, mode }) {
   if (fullResponse) {
     state.updateState(currentState, userText, fullResponse);
     state.saveState(currentState);
+
+    // AI 回复也扰动心（让心追踪对话情绪弧线，但强度低一些）
+    heart.perturbFromText(fullResponse);
+    saveHeartState();
+
+    // Post-LLM 质量检查：检出「作为AI」等出戏话时，下一轮注入温和修正
+    // verbose 阈值按意图/模式放行：创作、分析允许长回复，语音、闲聊保持克制
+    const check = postLlmCheck(fullResponse, { intent, mode });
+    if (check.warning) {
+      console.log(`[质检] ${check.label}: ${check.hint}`);
+      selfCorrectionHint = check.hint;
+    }
   }
 
   if (fullResponse && !skipL3) {
@@ -295,6 +349,29 @@ async function postRound(res, { currentState, userText, fullResponse, skipL3, us
   if (userText || fullResponse) {
     try { session.saveSessionTurn({ user: userText, assistant: fullResponse }, DATA_DIR); }
     catch (e) { console.error('会话保存失败:', e.message); }
+  }
+
+  // 重要性信号检测：用户显式标记 + 情绪强度 → 自动提议入 L2
+  if (userText && !skipL3) {
+    try {
+      const importance = memory.detectImportance(userText, {
+        isEmotional: heart.type !== 'calm' && heart.score > 60,
+        isActionable: false, // 后续可从 router intent 判断
+      });
+      if (importance >= 80) {
+        const result = memory.proposeMemory(DATA_DIR, {
+          content: userText.slice(0, 200),
+          category: 'wisdom',
+          source: 'life',
+          importance,
+          isEmotional: heart.type !== 'calm' && heart.score > 60,
+          proposedBy: 'auto-detect',
+        });
+        if (result.action === 'created') {
+          console.log(`[记忆] 重要性 ${importance}，自动入库 L2: "${userText.slice(0, 40)}..."`);
+        }
+      }
+    } catch (e) { /* 静默，不影响对话 */ }
   }
 }
 
@@ -323,15 +400,35 @@ app.post('/api/chat', async (req, res) => {
   const currentState = state.loadState();
   const stateBlock = state.formatStateBlock(currentState);
 
+  // ── 心 + 时间感：每轮对话前扰动 + 衰减，注入 system prompt ──
+  if (userText) {
+    const signal = heart.perturbFromText(userText);  // 用户文本扰动情绪
+    if (signal) console.log(`[心] 检测到 ${signal.type} (置信 ${signal.confidence.toFixed(2)})`);
+  }
+  heart.decay();  // 时间衰减
+  const emotionBlock = heart.promptHint();
+
+  const lastActiveMs = currentState.lastActive ? new Date(currentState.lastActive).getTime() : 0;
+  const timeBlock = timeSense.promptHint(lastActiveMs || null);
+
+  console.log(`[心] ${heart.type} ${heart.score} | [时间] ${timeSense.period().period}`);
+  saveHeartState();  // 每轮前持久化，防止崩溃丢状态
+
   // 意图路由先行（L4 检索依赖它，Agent 路径也复用）
   const intent = classify(userText);
+  const routerTools = allowedToolsFor(intent);
 
   // L4（Obsidian）只在意图挂载 knowledge 工具时检索，闲聊/情感不扫 vault（省时省 token）
-  const wantsKnowledge = allowedToolsFor(intent).includes('knowledge');
+  const wantsKnowledge = routerTools.includes('knowledge');
   const l4Context = wantsKnowledge ? obsidianRetrieval.retrieve(userText, 1) : '';
   const l4Block = l4Context ? `【你的思考记录】\n${l4Context}` : '';
 
-  // 语音模式：口语化约束，抑制 Markdown 与长篇（语音走非 Agent 路径）
+  // 项目状态 + 闪念 + 技能概览（L3 的"我在做什么"+"灵光一现"+"我会什么"）
+  const projectBlock = projectState.promptBlock(DATA_DIR);
+  const flashBlock = flashIdeas.promptBlock(DATA_DIR);
+  const skillBlock = skillTree.promptBlock(DATA_DIR);
+
+  // 语音模式：口语化约束，抑制 Markdown 与长篇（通话也可走 Agent，手足照挂）
   const voiceSuffix = mode === 'call'
     ? '\n\n【语音模式】你正在用语音跟对方说话：短句、口语化、自然，像打电话。不要用任何 Markdown（不要 #、**、列表、1.2.3 编号），三到五句内说完。'
     : '';
@@ -352,12 +449,24 @@ app.post('/api/chat', async (req, res) => {
 
   try {
     if (useAgent) {
-      // ── Agent 模式 ──
-      const baseSystem = buildSystemPrompt('', '', stateBlock, userText, l4Block) + voiceSuffix;
-
       // 工具白名单：Web 壳不挂 shell（shell 属于终端壳）
-      const allowedTools = allowedToolsFor(intent).filter(t => t !== 'shell');
+      // 文字/语音只要走 Agent，就始终挂上 knowledge + browser，
+      // 否则闲聊分类会把手足卸掉，界面上看不到、也调不到工具。
+      const allowedTools = [...new Set([
+        ...routerTools.filter(t => t !== 'shell'),
+        'knowledge',
+        'browser',
+      ])];
+      const handsHint = allowedTools.length
+        ? '\n\n【手足】需要时再动：翻自己的笔记用 knowledge；查网上的事实、天气或打开链接用 browser。闲聊、陪着说话时不要调用。'
+        : '';
+      const baseSystem = buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userText, l4Block, projectBlock, flashBlock, skillBlock) + voiceSuffix + handsHint;
+
       console.log(`[router] ${userText.slice(0, 24)} → ${intent} [${allowedTools.join(', ') || '无工具'}]`);
+
+      // 记录技能使用（路由分类 → 技能匹配 → useCount++）
+      const skillMatch = skillTree.matchSkill(DATA_DIR, userText);
+      if (skillMatch) skillTree.recordUse(DATA_DIR, skillMatch.skill.id);
 
       const agent = new Agent({
         dataDir: null,
@@ -378,9 +487,10 @@ app.post('/api/chat', async (req, res) => {
         },
         onToolCall: ({ name, input }) => {
           if (sentenceBuffer.trim()) { sseText(res, sentenceBuffer); sentenceBuffer = ''; }
-          sseEvent(res, { type: 'tool', name, input });
+          sseEvent(res, { type: 'tool', name, input, phase: 'start' });
         },
         onToolResult: ({ name, sources }) => {
+          sseEvent(res, { type: 'tool', name, phase: 'done', sources: sources || [] });
           if (name === 'knowledge') {
             sseEvent(res, { type: 'knowledge', sources });
           }
@@ -389,7 +499,7 @@ app.post('/api/chat', async (req, res) => {
 
       // ── 非 Agent 模式：直接流式 ──
     } else {
-      const systemMessage = { role: 'system', content: buildSystemPrompt('', '', stateBlock, userText, l4Block) + voiceSuffix };
+      const systemMessage = { role: 'system', content: buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userText, l4Block, projectBlock, flashBlock, skillBlock) + voiceSuffix };
       const chatMessages = [systemMessage, ...messages.slice(-20)];
 
       const stream = await client.chat.completions.create({
@@ -426,10 +536,47 @@ app.post('/api/chat', async (req, res) => {
     return;
   }
 
-  // 共享后处理
-  await postRound(res, { currentState, userText, fullResponse, skipL3, useAgent });
+  // 共享后处理（异步，不卡 SSE 完成信号）
+  postRound(res, { currentState, userText, fullResponse, skipL3, useAgent, intent, mode }).catch(e => {
+    console.error('postRound 失败:', e.message);
+  });
 
   sseDone(res);
+});
+
+// ===== /api/rhythm（对话节奏判断：沉默时「该不该接话」的 LLM 轻量兜底）=====
+// 前端先用纯规则（public/js/rhythm.js）筛掉明显情况，只有「陈述句 + 沉默够久」
+// 这种模糊地带才打到这里，让 LLM 用极少量 token 判一句。非流式，返回 { action }。
+app.post('/api/rhythm', async (req, res) => {
+  const { recent = [], lastUserText = '' } = req.body || {};
+
+  if (!lastUserText || typeof lastUserText !== 'string') {
+    return res.status(400).json({ error: '缺少 lastUserText' });
+  }
+
+  try {
+    const { complete } = require('./lib/llm.js');
+    // 只给最近几条 + 最后一句，把判断压到最低 token 成本
+    const historyLines = (Array.isArray(recent) ? recent.slice(-6) : [])
+      .map(m => `${m.role === 'user' ? '他' : '观澄'}：${String(m.content || '').slice(0, 60)}`)
+      .join('\n');
+    const prompt = [
+      { role: 'system', content: '你是观澄。判断此刻该不该开口。只回答一个词：speak（接话）、listen（继续听）、silent（保持沉默）。不要解释。' },
+      { role: 'user', content: `最近对话：\n${historyLines}\n\n他刚才说：${lastUserText.slice(0, 120)}\n\n现在沉默了一会儿。他是在等你接话，还是在思考/不想被打扰？` },
+    ];
+
+    const raw = (await complete(prompt, { temperature: 0.2, max_tokens: 8 })).trim().toLowerCase();
+    let action = 'listen';
+    if (raw.includes('speak')) action = 'speak';
+    else if (raw.includes('silent') || raw.includes('沉默')) action = 'silent';
+
+    console.log(`[rhythm] "${lastUserText.slice(0, 20)}" → ${action} (raw: ${raw})`);
+    res.json({ action });
+  } catch (err) {
+    console.error('[rhythm] 判断失败:', err.message);
+    // 失败时保守选择「继续听」，不打扰用户
+    res.json({ action: 'listen' });
+  }
 });
 
 // ===== DashScope TTS =====
@@ -438,7 +585,7 @@ const DASHSCOPE_API_KEY = process.env.DASHSCOPE_API_KEY;
 const DASHSCOPE_TTS_VOICE = process.env.DASHSCOPE_TTS_VOICE;
 
 app.post('/api/dashscope-tts', async (req, res) => {
-  const { text } = req.body;
+  const { text, rate, volume } = req.body;
   if (!text || typeof text !== 'string') {
     return res.status(400).json({ error: '请提供 text' });
   }
@@ -452,9 +599,12 @@ app.post('/api/dashscope-tts', async (req, res) => {
       return res.status(204).send();
     }
 
-    console.log(`TTS: "${cleanText.slice(0, 40)}..."`);
+    console.log(`TTS: "${cleanText.slice(0, 40)}..." rate=${rate} vol=${volume}`);
 
+    // 透传 rate/volume（来自心的 TTS 参数映射，让情绪真正影响语速/音量）
     const args = [TTS_SCRIPT, cleanText.slice(0, 1000)];
+    if (rate != null) args.push('--rate', String(rate));
+    if (volume != null) args.push('--volume', String(volume));
     const audioBuffer = await new Promise((resolve, reject) => {
       const py = spawn(TTS_PYTHON, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       const chunks = [];
@@ -490,6 +640,91 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', name: confidant?.name || '观澄' });
 });
 
+// ===== 项目状态 =====
+app.get('/api/project', (req, res) => {
+  res.json(projectState.getStatus(DATA_DIR));
+});
+
+app.post('/api/project', (req, res) => {
+  const { name, status, progress, blockers, nextSteps } = req.body || {};
+  if (!name) return res.status(400).json({ error: '请提供 name' });
+  const result = projectState.updateCurrent(DATA_DIR, { name, status, progress, blockers, nextSteps });
+  res.json({ ok: true, current: result.current });
+});
+
+// ===== 闪念捕捉 =====
+app.post('/api/flash', (req, res) => {
+  const { content, source } = req.body || {};
+  if (!content || typeof content !== 'string') {
+    return res.status(400).json({ error: '请提供 content' });
+  }
+  const item = flashIdeas.capture(DATA_DIR, content, source || 'chat');
+  if (!item) return res.status(400).json({ error: '内容为空' });
+  res.json({ ok: true, id: item.id });
+});
+
+app.get('/api/flash', (req, res) => {
+  const { status, limit } = req.query;
+  const items = flashIdeas.list(DATA_DIR, { status, limit: limit ? Number(limit) : 20 });
+  res.json(items);
+});
+
+app.post('/api/flash/:id/confirm', (req, res) => {
+  const { id } = req.params;
+  const result = flashIdeas.confirm(DATA_DIR, id);
+  // �7升格为 L2
+  if (result.confirmed && result.content) {
+    try {
+      memory.proposeMemory(DATA_DIR, {
+        content: result.content,
+        category: 'wisdom',
+        source: 'life',
+        importance: 70,
+        proposedBy: 'flash-confirmed',
+      });
+    } catch (e) { /* 静默 */ }
+  }
+  res.json(result);
+});
+
+// ===== 日节律 =====
+app.get('/api/morning-brief', (req, res) => {
+  const brief = dailyRhythm.morningBrief(DATA_DIR);
+  res.json(brief);
+});
+
+app.get('/api/evening-review', (req, res) => {
+  const review = dailyRhythm.eveningReview(DATA_DIR);
+  res.json(review);
+});
+
+// ===== 技能树 =====
+app.get('/api/skills', (req, res) => {
+  res.json(skillTree.listAll(DATA_DIR));
+});
+
+app.post('/api/skills', (req, res) => {
+  const { id, name, domain, triggers, tools } = req.body || {};
+  if (!name) return res.status(400).json({ error: '请提供 name' });
+  const skill = skillTree.addSkill(DATA_DIR, { id, name, domain, triggers, tools });
+  if (!skill) return res.status(409).json({ error: '技能已存在' });
+  res.json({ ok: true, skill });
+});
+
+// ===== 时间上下文（前端不再自己算时间，统一从后端读）=====
+app.get('/api/time', (req, res) => {
+  res.json(timeSense.period());
+});
+
+// ===== 心状态（前端读取情绪 + TTS 参数）=====
+app.get('/api/heart', (req, res) => {
+  res.json({
+    state: heart.getState(),
+    ttsParams: heart.ttsParams(),
+    promptHint: heart.promptHint(),
+  });
+});
+
 // ===== 知己档案（前端加载用）=====
 app.get('/api/confidant', (req, res) => {
   if (!confidant) return res.status(404).json({ error: '未配置' });
@@ -505,6 +740,57 @@ app.get('/api/history', (req, res) => {
   } catch (e) {
     res.json([]);
   }
+});
+
+// ===== 扩展接口槽位（后续接入）=====
+
+// 搜索：支持多种搜索引擎
+// body: { query, engine: 'google'|'bing'|'baidu'|'deep'|'exa' }
+app.post('/api/search', async (req, res) => {
+  const { query, engine = 'google' } = req.body || {};
+  if (!query) return res.status(400).json({ error: '缺少 query' });
+  // TODO: 接入实际搜索引擎 API
+  // google → SerpAPI / Custom Search API
+  // bing → Bing Search API
+  // baidu → 百度搜索 API
+  // deep → 深度搜索（多轮+总结）
+  // exa → Exa MCP 搜索
+  res.json({
+    engine,
+    query,
+    results: [],
+    note: `搜索接口(${engine})待接入，query: ${query}`,
+  });
+});
+
+// 知识库：笔记/档案检索
+// body: { action: 'query'|'list'|'add', query?, data? }
+app.post('/api/knowledge', async (req, res) => {
+  const { action = 'query', query, data } = req.body || {};
+  // TODO: 接入向量数据库 / RAG
+  // query → 语义检索相关笔记
+  // list → 列出所有知识条目
+  // add → 新增知识条目
+  res.json({
+    action,
+    results: [],
+    note: '知识库接口待接入',
+  });
+});
+
+// MCP Server：管理和调用
+// body: { action: 'list'|'call'|'config', server?, tool?, args? }
+app.post('/api/mcp', async (req, res) => {
+  const { action = 'list', server, tool, args } = req.body || {};
+  // TODO: 接入 MCP 协议
+  // list → 列出已连接的 MCP server 及其 tools
+  // call → 调用指定 server 的 tool
+  // config → 配置 MCP server 连接
+  res.json({
+    action,
+    servers: [],
+    note: 'MCP 接口待接入',
+  });
 });
 
 // ===== 启动 =====

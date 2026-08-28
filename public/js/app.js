@@ -5,7 +5,7 @@ const callMode  = document.getElementById('callMode');
 const chatMode  = document.getElementById('chatMode');
 const toChatBtn = document.getElementById('toChatBtn');
 const toCallBtn = document.getElementById('toCallBtn');
-let currentMode = 'call';
+let currentMode = 'chat';
 
 function switchMode(mode) {
   if (mode === currentMode) return;  // 防止重复切换

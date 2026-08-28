@@ -1,0 +1,138 @@
+{
+  "skills": [
+    {
+      "id": "coding",
+      "name": "编程",
+      "domain": "技术",
+      "triggers": [
+        "写代码",
+        "debug",
+        "架构",
+        "重构",
+        "修bug",
+        "实现",
+        "开发",
+        "code",
+        "bug",
+        "refactor"
+      ],
+      "tools": [
+        "shell",
+        "browser",
+        "knowledge"
+      ],
+      "proficiency": 4,
+      "useCount": 2,
+      "lastUsedAt": 1787900622668
+    },
+    {
+      "id": "writing",
+      "name": "写作",
+      "domain": "创作",
+      "triggers": [
+        "写",
+        "润色",
+        "改写",
+        "翻译",
+        "起标题",
+        "文案",
+        "写作",
+        "write",
+        "rewrite"
+      ],
+      "tools": [
+        "knowledge"
+      ],
+      "proficiency": 4,
+      "useCount": 0,
+      "lastUsedAt": null
+    },
+    {
+      "id": "analysis",
+      "name": "分析",
+      "domain": "思维",
+      "triggers": [
+        "分析",
+        "为什么",
+        "对比",
+        "评估",
+        "根因",
+        "怎么看",
+        "analyze",
+        "compare"
+      ],
+      "tools": [
+        "knowledge",
+        "browser"
+      ],
+      "proficiency": 4,
+      "useCount": 0,
+      "lastUsedAt": null
+    },
+    {
+      "id": "companionship",
+      "name": "陪伴",
+      "domain": "关系",
+      "triggers": [
+        "难过",
+        "烦",
+        "累",
+        "焦虑",
+        "崩溃",
+        "陪我",
+        "孤独",
+        "睡不着",
+        "emo"
+      ],
+      "tools": [],
+      "proficiency": 5,
+      "useCount": 0,
+      "lastUsedAt": null
+    },
+    {
+      "id": "search",
+      "name": "检索",
+      "domain": "信息",
+      "triggers": [
+        "搜",
+        "查",
+        "天气",
+        "新闻",
+        "资料",
+        "网页",
+        "链接",
+        "search",
+        "lookup"
+      ],
+      "tools": [
+        "browser",
+        "knowledge"
+      ],
+      "proficiency": 4,
+      "useCount": 0,
+      "lastUsedAt": null
+    },
+    {
+      "id": "teaching",
+      "name": "教学",
+      "domain": "知识传递",
+      "triggers": [
+        "教我",
+        "怎么",
+        "如何",
+        "学习",
+        "讲解",
+        "解释",
+        "tutorial",
+        "how to"
+      ],
+      "tools": [
+        "knowledge",
+        "browser"
+      ],
+      "proficiency": 3,
+      "useCount": 1,
+      "lastUsedAt": 1787916053168
+    }
+  ]
+}

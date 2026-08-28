@@ -185,7 +185,9 @@ V5.3    — StepFun 云端 LLM + ASR + server.js 精简到 217 行（2026-07-19�
 CLI v0.1.0 — 终端生命体 + 三层记忆 + 全局命令（2026-07-21）
 v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian 接入）（2026-08-15）
 v6.1    — Phase 0 止血：persona 统一、运行时数据移出 git、文档说实话（2026-08-16）
-v6.2    — Phase 1 内核：函数调用 + token 观测 + 意图路由 + maintain 维护脚本 + 反思笔记（2026-08-16）← 当前
+v6.2    — Phase 1 内核：函数调用 + token 观测 + 意图路由 + maintain 维护脚本 + 反思笔记（2026-08-16）
+v6.3    — 器官层：心/时间感/眼/节奏/质检纯逻辑拆分 + 单测（2026-08-17~08-27）
+v6.4    — 生命层：日节律/项目状态/技能树/闪念 + 收口双脑 + call/ 拆分（2026-08-28）← 当前
 ```
 
 ---
@@ -206,21 +208,30 @@ v6.2    — Phase 1 内核：函数调用 + token 观测 + 意图路由 + mainta
 12. **Obsidian 接入** — 知识库通过 harness 工具挂入 Agent 循环
 13. **路线升级（v6.1）** — 从"只做单智能体"升级为"内核 → 多壳 → 平台化"：先跑通单循环，多 agent 复用同一内核实例化；观澄永远是对外唯一面孔，编排对他隐身
 14. **人设唯一来源** — 人设只写在 confidant.json / 模式 confidant，代码禁止硬编码第二套人格（lib/persona.js 统一构造，server + CLI 共用）
+15. **器官层（v6.3）** — 心/时间感/眼/节奏/质检拆成纯逻辑模块（lib/ + public/js/），零浏览器依赖、可单测；「编排器决定、系统执行」参照 Ackem
+16. **收口双脑（v6.4）** — 情绪以 /api/heart 为唯一来源，前端删 localStorage mood + getTimeContext；TTS 语速/音量由 heart.ttsParams() 透传，情绪真正影响声音
+17. **拆上帝文件（v6.4）** — call-state.js（1500 行）拆成 call/ 下 6 个器官文件（state/sense/greet/machine/ear/mouth），靠 var 挂 window + script 顺序通信
 
 ---
 
 ## 待办
 
-### 当前 Sprint（Phase 1 内核）
+### 当前 Sprint（器官层 → 生命层）
 
 - [x] persona 统一：server + CLI 共用 `lib/persona.js`，烟测覆盖（Phase 0 完成）
 - [x] 运行时数据移出 git（events/l1/l2/l3/state/sessions）
 - [x] 函数调用替换 XML 标签工具调用（lib/agent.js 原生 tool_calls，结果截断 2000 字符）
-- [x] 意图路由：七类规则分类（闲聊/情感/分析/执行/创作/复盘/查询）→ 工具白名单，Web 壳不挂 shell
+- [x] 意图路由：七类规则分类 → 工具白名单，Web 壳不挂 shell
 - [x] token 可观测：lib/token-meter.js 三入口埋点 → data/token-usage.jsonl
-- [x] 记忆维护脚本：`npm run maintain`（distill 蒸馏 / dedupe 去重 / archive 归档 / report 周报 / health 体检 / reflect 反思）
-- [x] 观澄反思笔记：maintain reflect 写 Obsidian `观澄/反思/`，已接入检索配置（L4 回流）
-- [x] 真实链路联调：function calling 端到端验证通过（路由 query → browser tool_calls → 结果回注 → 自然回复）
+- [x] 记忆维护脚本：`npm run maintain`
+- [x] 器官层纯逻辑拆分：心（heart）/ 时间感（time）/ 眼（eye）/ 节奏（rhythm）/ 质检（postLlmCheck），各自单测
+- [x] 收口双脑：情绪走 /api/heart，TTS 语速/音量透传 heart.ttsParams()
+- [x] call-state.js 拆分：call/ 下 6 个器官文件，烟测路径同步更新
+- [x] 生命层：日节律 / 项目状态 / 技能树 / 闪念（daily-rhythm / project-state / skill-tree / flash-ideas）
+- [ ] 脑/嘴真正接线：lib/voice/state-machine.js + queue.js 接管 call/machine.js + call/mouth.js 的旧实现（现在两套并存）
+- [ ] bus.js 接线或删除：GCBus 目前零订阅者，要么让器官走事件总线，要么删掉
+- [ ] 质检按模式放行：postLlmCheck 400 字 verbose 对写作/英语陪练过狠，需按 mode 区分
+- [ ] 聊天保留轻量 Markdown：stripMarkdownForSpeech 只给 TTS，聊天正文不该连括号都剥
 - [ ] Electron 工作台升级（托盘 / 全局唤醒 / 通知）
 - [ ] 平台化：orchestrator + 并列 agent + 子 agent 委托协议
 
@@ -231,6 +242,6 @@ v6.2    — Phase 1 内核：函数调用 + token 观测 + 意图路由 + mainta
 
 ---
 
-> 最后更新：2026-08-16
-> 状态：v6.1 Phase 0 止血完成（persona 统一 + 工作区净化），进入 Phase 1 内核
+> 最后更新：2026-08-28
+> 状态：v6.4 生命层（器官纯逻辑拆分 + 收口双脑 + call/ 拆分 + 日节律/项目/技能/闪念）
 > 维护者：观澄 + Claude
