@@ -19,7 +19,7 @@ npm run desktop     # Electron 桌面壳
 
 | 文件 | 职责 |
 |------|------|
-| `server.js` | Web 后端：SSE 聊天 / ASR / TTS（503 行） |
+| `server.js` | Web 后端：SSE 聊天 / ASR / TTS（818 行，待拆分） |
 | `lib/persona.js` | 统一人格/系统提示词构造（server + CLI 共用，唯一人设来源） |
 | `lib/agent.js` | Agent 循环核心（ReAct + OpenAI 原生 function calling） |
 | `lib/router.js` | 意图路由：七类规则分类 → 工具白名单 |

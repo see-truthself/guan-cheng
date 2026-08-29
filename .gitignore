@@ -3,7 +3,6 @@ node_modules/
 .env.local
 
 # Claude Code 本地缓存
-.claude/.claude/
 .claude/settings.local.json
 .claude/memory/
 
@@ -29,6 +28,8 @@ data/state.json
 data/state.md
 data/daily-brief.txt
 data/voice_id.txt
+data/heart-state.json
+data/flash-ideas.jsonl
 cli/data/l1-profile.json
 cli/data/l2-wisdom.jsonl
 cli/data/l3-history.jsonl
@@ -36,6 +37,10 @@ cli/data/conversations.jsonl
 
 # 调试日志
 *.log
+
+# Python 缓存与临时产物
+__pycache__/
+*.mp3
 
 # 一次性导入/调试产物
 data/deepseek-chat*.json
