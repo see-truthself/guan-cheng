@@ -66,10 +66,21 @@
           <div class="sb-heart-info" id="sbHeartInfo">平静 · 50</div>
         </div>
       </div>
-      <!-- 能力树 -->
+      <!-- 能力树（壳：技能树 + 工具树） -->
       <div class="sb-section" id="sbAbilities">
         <div class="sb-section-header" data-section="abilities"><span class="arrow">▾</span>能力</div>
-        <div class="sb-section-content" data-section-content="abilities"></div>
+        <div class="sb-section-content" data-section-content="abilities">
+          <!-- 技能树 -->
+          <div class="sb-subtree" id="sbSkillTree">
+            <div class="sb-subtree-header" data-subtree="skills"><span class="arrow">▹</span>技能</div>
+            <div class="sb-subtree-content" data-subtree-content="skills"></div>
+          </div>
+          <!-- 工具树 -->
+          <div class="sb-subtree" id="sbToolTree">
+            <div class="sb-subtree-header" data-subtree="tools"><span class="arrow">▹</span>工具</div>
+            <div class="sb-subtree-content" data-subtree-content="tools"></div>
+          </div>
+        </div>
       </div>
       <!-- 记忆档案 -->
       <div class="sb-section" id="sbMemory">
@@ -80,15 +91,6 @@
       <div class="sb-section" id="sbProjects">
         <div class="sb-section-header" data-section="projects"><span class="arrow">▾</span>项目</div>
         <div class="sb-section-content" data-section-content="projects"></div>
-      </div>
-      <!-- 技能 & 工具 -->
-      <div class="sb-section" id="sbSkills">
-        <div class="sb-section-header" data-section="skills"><span class="arrow">▾</span>技能</div>
-        <div class="sb-section-content" data-section-content="skills"></div>
-      </div>
-      <div class="sb-section" id="sbTools">
-        <div class="sb-section-header" data-section="tools"><span class="arrow">▾</span>工具</div>
-        <div class="sb-section-content" data-section-content="tools"></div>
       </div>
     </div>
     <div class="sidebar-resize" id="sidebarResize"></div>
@@ -148,6 +150,8 @@
 <script src="js/senses/eye.js"></script>
 <script src="js/rhythm.js"></script>
 <script src="js/voice/bus.js"></script>
+<script src="js/voice/state-machine.js"></script>
+<script src="js/voice/queue.js"></script>
 <!-- 通话系统：按依赖顺序加载 -->
 <script src="js/call/state.js"></script>
 <script src="js/call/sessions.js"></script>

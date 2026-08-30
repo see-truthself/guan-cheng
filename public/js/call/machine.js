@@ -152,6 +152,7 @@ function startCall() {
   bumpGeneration();
   unlockAudio();
   syncMoodFromHeart(); // 从后端心跳同步情绪（收口双脑）
+  if (typeof refreshRhythmState === 'function') refreshRhythmState(); // 刷新节奏心时状态
   hangupBtn.classList.add('active');
   hangupBtn.innerHTML = '&#9742;';
   hangupBtn.title = '挂断';

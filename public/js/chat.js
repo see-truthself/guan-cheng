@@ -2,7 +2,7 @@
 //  文字聊天逻辑
 // =================================================================
 const chatArea  = document.getElementById('chatArea');
-const msgInput  = document.getElementById('msgInput');
+var msgInput  = document.getElementById('msgInput');
 const sendBtn   = document.getElementById('sendBtn');
 const chatFaceWrap = document.getElementById('chatFaceWrap');
 const chatSig = document.querySelector('.chat-header-info .sig');
@@ -187,6 +187,11 @@ function addChatBubble(role, content, isStreaming) {
 }
 
 function appendToBubble(bubble, text) {
+  // 首个真实文本到达时，清掉 pause 的省略号占位，避免出现 "···正文"
+  if (bubble.classList.contains('rhythm-pause')) {
+    bubble.classList.remove('rhythm-pause');
+    bubble.textContent = '';
+  }
   bubble.textContent += text;
   scrollChatBottom();
 }
@@ -210,6 +215,95 @@ function upsertToolTrace(trace, name, phase) {
   row.textContent = toolPresence(key, phase);
   setChatPresence(toolPresence(key, phase));
   scrollChatBottom();
+}
+
+// ===== 搜索环境 / 知识库检索（工具栏触发，独立于 LLM 对话链路）=====
+const SEARCH_ENGINE_LABELS = { google: 'Google', bing: 'Bing', baidu: '百度', deep: 'Deep Search', exa: 'Exa' };
+const MSG_PLACEHOLDER_DEFAULT = '想说点什么…查天气、翻笔记也可以';
+let searchModeEngine = null;
+
+function enterSearchMode(engine) {
+  searchModeEngine = SEARCH_ENGINE_LABELS[engine] ? engine : 'auto';
+  msgInput.placeholder = `🔍 ${SEARCH_ENGINE_LABELS[searchModeEngine] || '搜索'}模式：输入即搜索（点 🌐 退出）`;
+  msgInput.value = '';
+  msgInput.focus();
+  setChatPresence('望向窗外');
+}
+
+function exitSearchMode() {
+  if (!searchModeEngine) return;
+  searchModeEngine = null;
+  msgInput.placeholder = MSG_PLACEHOLDER_DEFAULT;
+  setChatPresence(SIG_DEFAULT);
+}
+
+if (typeof bus !== 'undefined' && bus.on) {
+  bus.on('search:enter', ({ engine }) => enterSearchMode(engine));
+  bus.on('search:exit', () => exitSearchMode());
+  bus.on('tool:toggle', ({ name, enabled }) => { if (name === 'search' && !enabled) exitSearchMode(); });
+}
+
+function finishToolTurn() {
+  chatAbort = null;
+  setGenerating(false);
+  msgInput.focus();
+  scrollChatBottom();
+}
+
+async function runSearchTurn(query, bubble, trace) {
+  upsertToolTrace(trace, 'browser', 'start');
+  setChatPresence('望向窗外');
+  try {
+    const res = await fetch('/api/search', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, engine: searchModeEngine || 'auto' }),
+      signal: chatAbort.signal,
+    });
+    const data = await res.json();
+    upsertToolTrace(trace, 'browser', 'done');
+    const result = (data.results || []).join('\n\n');
+    const header = `🔍 ${SEARCH_ENGINE_LABELS[searchModeEngine] || '搜索'} · ${query}`;
+    bubble.textContent = result ? `${header}\n\n${stripMarkdownForSpeech(result)}` : `${header}\n\n${data.note || '没有搜到内容。'}`;
+  } catch (err) {
+    upsertToolTrace(trace, 'browser', 'done');
+    if (err && err.name === 'AbortError') {
+      if (!bubble.textContent) bubble.textContent = '搜索停住了。';
+    } else {
+      bubble.textContent = '搜索暂时不可用，稍后再试。';
+    }
+  }
+  finishToolTurn();
+}
+
+async function runKnowledgeTurn(action, query, bubble, trace) {
+  upsertToolTrace(trace, 'knowledge', 'start');
+  setChatPresence('翻着笔记');
+  try {
+    const res = await fetch('/api/knowledge', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'query', query }),
+      signal: chatAbort.signal,
+    });
+    const data = await res.json();
+    upsertToolTrace(trace, 'knowledge', 'done');
+    const result = (data.results || []).join('\n\n');
+    const header = `📖 ${action === 'archive' ? '档案' : '笔记'} · ${query}`;
+    bubble.textContent = result ? `${header}\n\n${stripMarkdownForSpeech(result)}` : `${header}\n\n${data.note || '没有找到相关笔记。'}`;
+    if ((data.sources || []).length) {
+      const sources = document.createElement('div');
+      sources.className = 'knowledge-sources';
+      sources.textContent = `参考：${data.sources.join('、')}`;
+      bubble.parentElement?.appendChild(sources);
+    }
+  } catch (err) {
+    upsertToolTrace(trace, 'knowledge', 'done');
+    if (err && err.name === 'AbortError') {
+      if (!bubble.textContent) bubble.textContent = '合上笔记了。';
+    } else {
+      bubble.textContent = '知识库暂时翻不动，稍后再试。';
+    }
+  }
+  finishToolTurn();
 }
 
 async function sendTextMessage() {
@@ -246,6 +340,27 @@ async function sendTextMessage() {
   }
   const { bubble, trace } = addChatBubble('assistant', '', true);
 
+  // 工具栏链路：搜索环境 / 知识库检索（不走 LLM 对话，结果不进历史）
+  if (searchModeEngine) {
+    await runSearchTurn(text, bubble, trace);
+    return;
+  }
+  const knowledgeMatch = text.match(/^(翻笔记|查档案)\s*[：:]\s*([\s\S]*)$/);
+  if (knowledgeMatch || window._knowledgeAction) {
+    const action = knowledgeMatch
+      ? (knowledgeMatch[1] === '查档案' ? 'archive' : 'notes')
+      : (window._knowledgeAction === 'archive' ? 'archive' : 'notes');
+    const query = (knowledgeMatch ? knowledgeMatch[2] : text).trim() || text;
+    window._knowledgeAction = null;
+    await runKnowledgeTurn(action, query, bubble, trace);
+    return;
+  }
+  // 保险：进了搜索模式但引擎标记丢失 → 当作 auto 搜索
+  if (/^搜索\s*[（(][^）)]*[）)]\s*[：:]|^搜索\s*[：:]/.test(text)) {
+    await runSearchTurn(text.replace(/^搜索\s*([（(][^）)]*[）)])?\s*[：:]?\s*/, ''), bubble, trace);
+    return;
+  }
+
   // 读取当前情绪
   let mood = null;
   try { mood = JSON.parse(localStorage.getItem(MOOD_KEY) || 'null'); } catch (e) {}
@@ -278,6 +393,16 @@ async function sendTextMessage() {
           fullText += data.content;
           appendToBubble(bubble, data.content);
           setChatPresence('落笔');
+        } else if (data.type === 'pause') {
+          // 节奏停顿：显示思考态
+          bubble.classList.add('rhythm-pause');
+          bubble.textContent = '···';
+          setChatPresence('沉思');
+        } else if (data.type === 'silence') {
+          // 选择沉默：显示安静态后淡出
+          bubble.classList.add('rhythm-silence');
+          bubble.textContent = '·';
+          setChatPresence('安静');
         } else if (data.type === 'knowledge') {
           for (const source of data.sources || []) {
             if (!knowledgeSources.includes(source)) knowledgeSources.push(source);
@@ -292,7 +417,19 @@ async function sendTextMessage() {
         }
       }
     }
+    // 流结束：沉默态特殊处理（不存 messages，淡出气泡）
+    if (bubble.classList.contains('rhythm-silence')) {
+      setTimeout(() => {
+        bubble.style.opacity = '0';
+        bubble.style.transition = 'opacity 1.5s';
+        setTimeout(() => bubble.closest('.message')?.remove(), 1500);
+      }, 800);
+      setGenerating(false);
+      msgInput.focus();
+      return;
+    }
     // 流结束：把气泡内容替换成去掉 Markdown 的干净文本（流式期间可能闪过的 ** 等符号清掉）
+    bubble.classList.remove('rhythm-pause');
     bubble.textContent = stripMarkdownForSpeech(fullText);
     if (fullText) {
       messages.push({ role: 'assistant', content: fullText });

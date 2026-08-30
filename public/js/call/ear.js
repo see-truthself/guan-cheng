@@ -19,9 +19,54 @@ const BARGE_CONSECUTIVE = 4;       // 连续 N 帧超阈值才算开口
 // ===== 录音诊断 =====
 let recLog = [];
 
-// ===== 沉默检测 =====
+// ===== 沉默检测（动态阈值：心时喂参） =====
 let silenceTimer = null;
-const SILENCE_SECONDS = 15;
+let cachedHeartType = 'calm';
+let cachedHeartScore = 50;
+let cachedTimePeriod = '下午';
+
+/** 从后端拉取心时状态（低频，5s 轮询由 sidebar 已有 /api/heart） */
+async function refreshRhythmState() {
+  try {
+    const [heartRes, timeRes] = await Promise.all([
+      fetch('/api/heart').then(r => r.json()).catch(() => null),
+      fetch('/api/time').then(r => r.json()).catch(() => null),
+    ]);
+    if (heartRes?.state) {
+      cachedHeartType = heartRes.state.type || 'calm';
+      cachedHeartScore = heartRes.state.score || 50;
+    }
+    if (timeRes?.period) {
+      cachedTimePeriod = timeRes.period;
+    }
+  } catch (e) {}
+}
+
+/** 动态沉默阈值（秒）：心重→给空间，深夜→放慢，重逢→快接 */
+function getSilenceSeconds() {
+  let s = 15; // 基准 15s
+
+  // 心状态修正
+  if (cachedHeartType === 'heavy' || cachedHeartType === 'crisis') {
+    s += 8; // 心重 → 给足空间
+  } else if (cachedHeartType === 'anxious') {
+    s += 4;
+  } else if (cachedHeartType === 'fierce') {
+    s -= 4; // 激昂 → 快接
+  }
+
+  // 时间修正
+  if (cachedTimePeriod === '深夜') {
+    s += 8; // 深夜放慢
+  } else if (cachedTimePeriod === '凌晨') {
+    s += 4;
+  }
+
+  // 随机抖动 ±2s
+  s += Math.round(Math.random() * 4 - 2);
+
+  return Math.max(6, Math.min(35, s)); // 钳位 6-35s
+}
 
 // ===== 录音 =====
 function startListening() {
@@ -138,10 +183,11 @@ function interruptForUser(stream) {
 // ===== 沉默检测 + 节奏判断 =====
 function startSilenceTimer() {
   stopSilenceTimer();
+  const silenceMs = getSilenceSeconds() * 1000;
   silenceTimer = setTimeout(() => {
     if (callState !== 'LISTENING') return;
     decideWhetherToSpeak();
-  }, SILENCE_SECONDS * 1000);
+  }, silenceMs);
 }
 
 function stopSilenceTimer() {
@@ -166,7 +212,7 @@ async function decideWhetherToSpeak() {
     const d = R.decideRhythm({
       lastUserText: lastUserMsg?.content || '',
       lastRole: lastMsg?.role || null,
-      silenceMs: SILENCE_SECONDS * 1000,
+      silenceMs: getSilenceSeconds() * 1000,
       hour: new Date().getHours(),
       consecutiveUserCount: consecutiveUser,
     });
@@ -203,6 +249,11 @@ async function askRhythmLlm(lastUserText) {
       sendProactiveMessage();
     } else if (action === 'listen') {
       startSilenceTimer();
+    } else if (action === 'silent') {
+      // 有意沉默：明确结束本轮，等用户下次开口再重启计时
+      // （否则沉默检测链路悄悄断掉——既不动作也不计时）
+      stopSilenceTimer();
+      console.log('[rhythm] LLM 判定沉默，结束本轮等待');
     }
   } catch (err) {
     console.error('[rhythm] LLM 兜底失败:', err.message);
@@ -382,5 +433,10 @@ async function sendToASR(blob) {
   }
   return text;
 }
+
+// 通话期间每 30s 刷新节奏心时状态
+setInterval(() => {
+  if (currentMode === 'call' && callState !== 'IDLE') refreshRhythmState();
+}, 30000);
 
 console.log('👂 call/ear.js 已加载');

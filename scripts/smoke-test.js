@@ -634,6 +634,10 @@ function testRhythm() {
   require(path.join(root, 'scripts', 'test-rhythm.js')).run();
 }
 
+function testLibRhythm() {
+  require(path.join(root, 'scripts', 'test-lib-rhythm.js')).run();
+}
+
 function testPostLlmCheck() {
   require(path.join(root, 'scripts', 'test-post-llm-check.js')).run();
 }
@@ -804,6 +808,7 @@ const tests = [
   testTime,
   testPostLlmCheck,
   testRhythm,
+  testLibRhythm,
 ];
 
 (async () => {

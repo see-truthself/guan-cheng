@@ -144,6 +144,8 @@ body {
 .subtitle-line.user { color: rgba(138,126,114,0.7); font-size: 13px; }
 .subtitle-line.assistant { color: rgba(58,53,48,0.78); }
 .subtitle-line.streaming { color: rgba(106,100,96,0.75); }
+.subtitle-line.rhythm-pause { color: rgba(58,53,48,0.35); letter-spacing: 4px; animation: rhythmDot 1.2s ease-in-out infinite; }
+.subtitle-line.rhythm-silence { color: rgba(58,53,48,0.2); font-style: italic; }
 @keyframes subtitleIn {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -338,6 +340,22 @@ body {
 }
 
 .typing-indicator { display: inline-flex; gap: 5px; padding: 3px 0; }
+
+/* 节奏态：停顿（思考） / 沉默（选择不说） */
+.bubble.rhythm-pause {
+  color: rgba(58,53,48,0.35);
+  letter-spacing: 4px;
+  animation: rhythmDot 1.2s ease-in-out infinite;
+}
+.bubble.rhythm-silence {
+  color: rgba(58,53,48,0.2);
+  letter-spacing: 2px;
+  font-style: italic;
+}
+@keyframes rhythmDot {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 0.7; }
+}
 
 /* 气泡内图片 */
 .bubble-images {
@@ -689,6 +707,20 @@ body {
   overflow: hidden; transition: max-height 0.25s ease;
 }
 .sb-section-content.collapsed { max-height: 0 !important; padding-top: 0; padding-bottom: 0; }
+
+/* 能力子树（技能树/工具树） */
+.sb-subtree { margin: 2px 0; }
+.sb-subtree-header {
+  cursor: pointer; padding: 3px 8px; font-size: 12px;
+  color: rgba(58,53,48,0.6); user-select: none;
+  border-left: 2px solid rgba(138,126,114,0.15); margin-left: 4px;
+}
+.sb-subtree-header:hover { color: rgba(58,53,48,0.85); }
+.sb-subtree-header .arrow { margin-right: 4px; font-size: 10px; transition: transform 0.2s; }
+.sb-subtree-header.collapsed .arrow { transform: rotate(0deg); }
+.sb-subtree-header:not(.collapsed) .arrow { transform: rotate(90deg); }
+.sb-subtree-content { padding: 2px 8px 4px 18px; overflow: hidden; transition: max-height 0.2s ease; }
+.sb-subtree-content.collapsed { max-height: 0 !important; padding-top: 0; padding-bottom: 0; }
 
 /* 心跳脉冲 */
 .sb-heart-pulse { margin-bottom: 4px; }

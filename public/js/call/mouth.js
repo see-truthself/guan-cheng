@@ -87,6 +87,26 @@ async function sendVoiceMessage(text) {
             spokenLen += sentences.join('').length;
             ensureTTSRunning();
           }
+        } else if (data.type === 'pause') {
+          // 节奏停顿：显示思考态字幕
+          callSubtitle.innerHTML = '';
+          const div = document.createElement('div');
+          div.className = 'subtitle-line assistant rhythm-pause';
+          div.textContent = '观澄：···';
+          callSubtitle.appendChild(div);
+        } else if (data.type === 'silence') {
+          // 选择沉默：ink 轻脉动，回到听
+          callSubtitle.innerHTML = '';
+          const div = document.createElement('div');
+          div.className = 'subtitle-line assistant rhythm-silence';
+          div.textContent = '观澄：（安静）';
+          callSubtitle.appendChild(div);
+          isGenerating = false;
+          // 短暂显示后回到听
+          setTimeout(() => {
+            if (currentMode === 'call' && callState !== 'IDLE') startListening();
+          }, 1500);
+          return; // 不走后续 TTS 逻辑
         } else if (data.type === 'tool') {
           const doing = data.phase === 'done'
             ? (data.name === 'browser' ? '望过窗外' : data.name === 'knowledge' ? '翻过笔记' : '动过了')

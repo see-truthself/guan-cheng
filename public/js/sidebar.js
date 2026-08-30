@@ -245,7 +245,7 @@ function loadToolList() {
 }
 
 function renderSkillsSection() {
-  const el = sidebarBody.querySelector('[data-section-content="skills"]');
+  const el = sidebarBody.querySelector('[data-subtree-content="skills"]');
   if (!el) return;
   const skills = loadSkillList();
   el.innerHTML = skills.map(s =>
@@ -268,7 +268,7 @@ function renderSkillsSection() {
 }
 
 function renderToolsSection() {
-  const el = sidebarBody.querySelector('[data-section-content="tools"]');
+  const el = sidebarBody.querySelector('[data-subtree-content="tools"]');
   if (!el) return;
   const tools = loadToolList();
   el.innerHTML = tools.map(t =>
@@ -293,6 +293,27 @@ function renderToolsSection() {
 
 renderSkillsSection();
 renderToolsSection();
+
+// ===== 能力子树折叠（技能树/工具树） =====
+sidebarBody.querySelectorAll('.sb-subtree-header').forEach(header => {
+  header.addEventListener('click', () => {
+    const subtree = header.dataset.subtree;
+    const content = sidebarBody.querySelector(`[data-subtree-content="${subtree}"]`);
+    if (!content) return;
+    if (header.classList.contains('collapsed')) {
+      header.classList.remove('collapsed');
+      content.classList.remove('collapsed');
+      content.style.maxHeight = content.scrollHeight + 'px';
+    } else {
+      header.classList.add('collapsed');
+      content.classList.add('collapsed');
+    }
+  });
+});
+// 默认展开子树
+sidebarBody.querySelectorAll('.sb-subtree-content').forEach(el => {
+  el.style.maxHeight = el.scrollHeight + 'px';
+});
 
 // ===== 历史面板 =====
 const toolHistory = document.getElementById('toolHistory');
@@ -543,6 +564,7 @@ const TOOL_OPTIONS = {
     { icon: '🅱️', label: '百度', action: 'baidu' },
     { icon: '🔬', label: 'Deep Search', action: 'deep' },
     { icon: '✦', label: 'Exa MCP', action: 'exa' },
+    { icon: '✕', label: '退出搜索', action: 'exit' },
   ],
   upload: [
     { icon: '🖼️', label: '图片', action: 'image' },
@@ -592,13 +614,14 @@ function handleToolAction(toolId, action) {
   closeToolPanel();
 
   if (toolId === 'search') {
-    const searchLabels = {
-      google: 'Google', bing: 'Bing', baidu: '百度', deep: 'Deep Search', exa: 'Exa MCP',
-    };
-    // 填入搜索前缀，用户输入查询后发送时由后端 /api/search 处理
-    if (msgInput) { msgInput.value = `搜索(${searchLabels[action] || action})：`; msgInput.focus(); }
-    // 标记当前搜索引擎，供 sendTextMessage 读取
+    if (action === 'exit') {
+      window._searchEngine = null;
+      bus.emit('search:exit', {});
+      return;
+    }
+    // 进入搜索环境（持续模式）：之后每条输入都执行搜索，直到退出
     window._searchEngine = action;
+    bus.emit('search:enter', { engine: action });
   } else if (toolId === 'upload') {
     if (action === 'image') {
       const input = document.createElement('input');
@@ -681,7 +704,7 @@ if (toolMcp) {
 }
 
 // 点击输入框或聊天区时关闭工具面板
-const msgInput = document.getElementById('msgInput');
+var msgInput = document.getElementById('msgInput');
 if (msgInput) {
   msgInput.addEventListener('focus', closeToolPanel);
 }

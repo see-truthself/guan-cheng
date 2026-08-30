@@ -6,6 +6,7 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { fileTypeFromBuffer } = require('file-type');
 const obsidianRetrieval = require('./lib/obsidian-retrieval.js');
+const webSearch = require('./lib/web-search.js');
 const Agent = require('./lib/agent.js');
 const { buildPersonaPrompt } = require('./lib/persona.js');
 const { classify, allowedToolsFor } = require('./lib/router.js');
@@ -74,6 +75,7 @@ const { postLlmCheck } = require('./lib/postLlmCheck.js');
 const session = require('./lib/session.js');
 const { createHeart } = require('./lib/heart.js');
 const { createTime } = require('./lib/time.js');
+const { analyzeRhythm, ACTIONS: RHYTHM_ACTIONS } = require('./lib/rhythm.js');
 const DATA_DIR = path.join(__dirname, 'data');
 
 // ===== 心 + 时间感（跨对话持久化）=====
@@ -104,22 +106,33 @@ function saveHeartState() {
 let selfCorrectionHint = '';
 
 // ===== System Prompt（统一人格构造）=====
-function buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userQuery = '', l4Block = '', projectBlock = '', flashBlock = '', skillBlock = '') {
+function buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userQuery = '', l4Block = '', projectBlock = '', flashBlock = '', skillBlock = '', rhythmHint = '') {
   // 上一轮被检出的自我修正提示（用完即清，避免累积污染）
   if (selfCorrectionHint) {
     emotionBlock = (emotionBlock ? emotionBlock + '\n' : '') + `【自我修正】${selfCorrectionHint}`;
     selfCorrectionHint = '';
   }
+
+  // 节奏提示注入：沉默规则 + 动态 hint
+  let rhythmBlock = '';
+  rhythmBlock += '\n【节奏·沉默规则】不是每句话都需要你接。他嗯了一声，你可以只回"嗯"，或者不回。沉默不是尴尬。有时候不说比说更对。他随口一句不一定要接话。好朋友坐一起，有时候各喝各的茶。';
+  if (rhythmHint === '极简') {
+    rhythmBlock += '\n【节奏·此刻】这刻不用展开，一两字够了。';
+  } else if (rhythmHint === '降温') {
+    rhythmBlock += '\n【节奏·此刻】对话在自然降温，回复简短，不用硬接。';
+  }
+
   // 项目状态 + 闪念 + 技能追加到 stateBlock（与 persona 结构对齐）
   const extraBlock = [projectBlock, flashBlock, skillBlock].filter(Boolean).join('\n');
   const combinedState = extraBlock ? (stateBlock ? stateBlock + '\n' + extraBlock : extraBlock) : stateBlock;
+  const combinedEmotion = emotionBlock ? emotionBlock + rhythmBlock : rhythmBlock;
   return buildPersonaPrompt({
     projectRoot: __dirname,
     dataDir: DATA_DIR,
     mode: confidant?.currentMode || 'chat',
     userQuery,
     stateBlock: combinedState,
-    emotionBlock,
+    emotionBlock: combinedEmotion,
     timeBlock,
     l4Block,
     memoryBudget: 1200,
@@ -397,6 +410,18 @@ app.post('/api/chat', async (req, res) => {
     return sseDone(res);
   }
 
+  // 持久化用户消息（提前到所有可能 return 的分支之前，保证前后端单一事实源一致）
+  // 无论最终观澄选择说/听/嗯，用户说的这句话都要进 events，否则下次回忆缺一环
+  if (userText && !skipL3) {
+    try {
+      if (useAgent) {
+        memory.recordTurn(DATA_DIR, { type: 'conversation', role: 'user', content: userText });
+      } else {
+        memory.addL3(DATA_DIR, 'user', userText);
+      }
+    } catch (e) { console.error('用户记忆写入失败:', e.message); }
+  }
+
   const currentState = state.loadState();
   const stateBlock = state.formatStateBlock(currentState);
 
@@ -413,6 +438,31 @@ app.post('/api/chat', async (req, res) => {
 
   console.log(`[心] ${heart.type} ${heart.score} | [时间] ${timeSense.period().period}`);
   saveHeartState();  // 每轮前持久化，防止崩溃丢状态
+
+  // ── 节奏决策：回合感知 + 心时喂参 → 听/说/嗯 + 停顿 ──
+  let rhythmDecision = null;
+  try {
+    const rhythmTimeCtx = { ...timeSense.period(), isReunion: timeSense.reunionType(lastActiveMs || 0) !== null };
+    rhythmDecision = analyzeRhythm(messages, heart.getState(), rhythmTimeCtx);
+    console.log(`[节奏] ${rhythmDecision.action} | pause=${rhythmDecision.pauseMs}ms | hint=${rhythmDecision.promptHint || '-'} | reason=${rhythmDecision.reason}`);
+  } catch (e) {
+    console.error('[节奏] 决策异常，跳过:', e.message);
+    rhythmDecision = null;
+  }
+
+  if (rhythmDecision && rhythmDecision.action === RHYTHM_ACTIONS.LISTEN) {
+    // 选择沉默：不调 LLM，前端显示安静态
+    sseEvent(res, { type: 'silence', reason: rhythmDecision.reason });
+    return sseDone(res);
+  }
+
+  // 停顿：让前端显示思考态
+  if (rhythmDecision && rhythmDecision.pauseMs > 0) {
+    sseEvent(res, { type: 'pause', duration: rhythmDecision.pauseMs });
+    await new Promise(r => setTimeout(r, rhythmDecision.pauseMs));
+  }
+
+  const rhythmHint = rhythmDecision?.promptHint || '';  // 传入 buildSystemPrompt
 
   // 意图路由先行（L4 检索依赖它，Agent 路径也复用）
   const intent = classify(userText);
@@ -433,17 +483,6 @@ app.post('/api/chat', async (req, res) => {
     ? '\n\n【语音模式】你正在用语音跟对方说话：短句、口语化、自然，像打电话。不要用任何 Markdown（不要 #、**、列表、1.2.3 编号），三到五句内说完。'
     : '';
 
-  // 持久化用户消息
-  if (userText && !skipL3) {
-    try {
-      if (useAgent) {
-        memory.recordTurn(DATA_DIR, { type: 'conversation', role: 'user', content: userText });
-      } else {
-        memory.addL3(DATA_DIR, 'user', userText);
-      }
-    } catch (e) { console.error('用户记忆写入失败:', e.message); }
-  }
-
   let fullResponse = '';
   let sentenceBuffer = '';
 
@@ -460,7 +499,7 @@ app.post('/api/chat', async (req, res) => {
       const handsHint = allowedTools.length
         ? '\n\n【手足】需要时再动：翻自己的笔记用 knowledge；查网上的事实、天气或打开链接用 browser。闲聊、陪着说话时不要调用。'
         : '';
-      const baseSystem = buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userText, l4Block, projectBlock, flashBlock, skillBlock) + voiceSuffix + handsHint;
+      const baseSystem = buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userText, l4Block, projectBlock, flashBlock, skillBlock, rhythmHint) + voiceSuffix + handsHint;
 
       console.log(`[router] ${userText.slice(0, 24)} → ${intent} [${allowedTools.join(', ') || '无工具'}]`);
 
@@ -499,7 +538,7 @@ app.post('/api/chat', async (req, res) => {
 
       // ── 非 Agent 模式：直接流式 ──
     } else {
-      const systemMessage = { role: 'system', content: buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userText, l4Block, projectBlock, flashBlock, skillBlock) + voiceSuffix };
+      const systemMessage = { role: 'system', content: buildSystemPrompt(emotionBlock, timeBlock, stateBlock, userText, l4Block, projectBlock, flashBlock, skillBlock, rhythmHint) + voiceSuffix };
       const chatMessages = [systemMessage, ...messages.slice(-20)];
 
       const stream = await client.chat.completions.create({
@@ -744,38 +783,54 @@ app.get('/api/history', (req, res) => {
 
 // ===== 扩展接口槽位（后续接入）=====
 
-// 搜索：支持多种搜索引擎
-// body: { query, engine: 'google'|'bing'|'baidu'|'deep'|'exa' }
+// 搜索：支持多种搜索引擎（统一走 lib/web-search.js 链）
+// body: { query, engine: 'google'|'bing'|'baidu'|'deep'|'exa'|'auto' }
 app.post('/api/search', async (req, res) => {
-  const { query, engine = 'google' } = req.body || {};
+  const { query, engine = 'auto' } = req.body || {};
   if (!query) return res.status(400).json({ error: '缺少 query' });
-  // TODO: 接入实际搜索引擎 API
-  // google → SerpAPI / Custom Search API
-  // bing → Bing Search API
-  // baidu → 百度搜索 API
-  // deep → 深度搜索（多轮+总结）
-  // exa → Exa MCP 搜索
-  res.json({
-    engine,
-    query,
-    results: [],
-    note: `搜索接口(${engine})待接入，query: ${query}`,
-  });
+  try {
+    // URL 直接读正文（Jina Reader 优先）
+    if (/^https?:\/\//i.test(query)) {
+      const text = await webSearch.readPage(query);
+      return res.json({ engine: 'read', query, results: [text], sources: [query] });
+    }
+    const out = await webSearch.searchForEngine(query, engine);
+    res.json({
+      engine,
+      query,
+      results: out ? [out.result] : [],
+      source: out?.url,
+      note: out ? undefined : '所有搜索渠道均不可达，请检查网络后重试',
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
 });
 
-// 知识库：笔记/档案检索
+// 知识库：笔记/档案检索（Obsidian vault，走 lib/obsidian-retrieval.js）
 // body: { action: 'query'|'list'|'add', query?, data? }
 app.post('/api/knowledge', async (req, res) => {
   const { action = 'query', query, data } = req.body || {};
-  // TODO: 接入向量数据库 / RAG
-  // query → 语义检索相关笔记
-  // list → 列出所有知识条目
-  // add → 新增知识条目
-  res.json({
-    action,
-    results: [],
-    note: '知识库接口待接入',
-  });
+  if (action === 'query') {
+    if (!query) return res.status(400).json({ error: '缺少 query' });
+    const { context, sources } = obsidianRetrieval.retrieveWithSources(query, 3);
+    res.json({
+      action,
+      results: context ? [context] : [],
+      sources,
+      note: sources.length ? undefined : '知识库中没有找到相关笔记',
+    });
+  } else if (action === 'list') {
+    const cfg = obsidianRetrieval.loadConfig();
+    res.json({
+      action,
+      directories: Object.entries(cfg.directories || {}).map(([name, c]) => ({
+        name, level: c.level || 'public', description: c.description || '',
+      })),
+    });
+  } else {
+    res.json({ action, results: [], note: '该操作暂未开放' });
+  }
 });
 
 // MCP Server：管理和调用

@@ -3,36 +3,24 @@
   "maxBudget": 2000,
   "defaultMaxFiles": 2,
   "directories": {
-    "观澄/反思": {
-      "level": "public",
-      "description": "观澄自己的反思笔记（maintain reflect 生成），可自由检索",
-      "maxFiles": 2,
-      "maxChars": 2000
-    },
-    "L4-个人思考": {
-      "level": "public",
-      "description": "个人思考，可自由检索引用",
+    "金融系列": {
+      "level": "restricted",
+      "description": "四本书蒸馏（世界金融史/布雷顿森林货币战/财富战争与智慧/群雄逐鹿）+ 金融联动笔记，检索前需用户明确提及相关话题",
       "maxFiles": 3,
-      "maxChars": 3000
+      "maxChars": 3000,
+      "requireKeyword": ["金融", "美元", "石油", "汇率", "战争", "经济", "霸权", "大萧条", "货币", "布雷顿森林", "降息", "缩表", "贸易"]
     },
     "地缘战争": {
       "level": "public",
-      "description": "地缘政治笔记，可检索",
+      "description": "地缘政治蒸馏笔记，可检索",
       "maxFiles": 2,
       "maxChars": 2500
     },
     "宗教叙事": {
       "level": "public",
-      "description": "宗教叙事笔记，可检索",
+      "description": "宗教叙事蒸馏笔记，可检索",
       "maxFiles": 2,
       "maxChars": 2500
-    },
-    "金融系列": {
-      "level": "restricted",
-      "description": "金融相关，检索前需用户明确提及相关话题",
-      "maxFiles": 2,
-      "maxChars": 2500,
-      "requireKeyword": ["金融", "美元", "石油", "汇率", "战争", "经济"]
     },
     "技术Wiki": {
       "level": "public",
@@ -40,44 +28,55 @@
       "maxFiles": 2,
       "maxChars": 2500
     },
+    "L4-个人思考": {
+      "level": "public",
+      "description": "个人思考，可自由检索引用",
+      "maxFiles": 3,
+      "maxChars": 3000
+    },
+    "00.系统": {
+      "level": "public",
+      "description": "系统文档：AGENTS / 能力地图 / agent 定义 / 记忆系统",
+      "maxFiles": 2,
+      "maxChars": 2500
+    },
     "AI Agent基础认知": {
       "level": "public",
-      "description": "AI/Agent 学习笔记，可检索",
+      "description": "AI/Agent 学习笔记（sources/entities/concepts 子目录组织），可检索",
       "maxFiles": 2,
       "maxChars": 2500
     },
     "Clippings": {
-      "level": "restricted",
-      "description": "剪藏内容，仅当用户主动询问时检索",
-      "maxFiles": 1,
-      "maxChars": 2000,
-      "requireKeyword": true
-    },
-    "50.个人": {
-      "level": "private",
-      "description": "私人日记/对话日志，不自动检索，仅在用户明确要求时返回摘要",
-      "maxFiles": 0,
-      "maxChars": 0,
-      "denyAutoRetrieve": true
+      "level": "public",
+      "description": "剪藏的网页文章（Loop、Agent、语音等主题），可检索",
+      "maxFiles": 2,
+      "maxChars": 2500
     },
     "10.项目": {
       "level": "restricted",
-      "description": "项目笔记，仅检索观澄相关项目",
+      "description": "项目笔记（观澄智能交互体 / Vault重构），仅检索观澄相关项目",
       "maxFiles": 1,
       "maxChars": 2000,
-      "requireKeyword": ["观澄", "项目", "guancheng"]
+      "requireKeyword": ["观澄", "项目", "guancheng", "vault", "智能交互体"]
     },
-    "语料库": {
+    "50.个人/语料库": {
       "level": "public",
-      "description": "语料库，可检索",
+      "description": "语料库（学习材料），可检索",
       "maxFiles": 2,
       "maxChars": 2000
+    },
+    "50.个人": {
+      "level": "private",
+      "description": "私人目录（对话日志/活动/英语语法），不自动检索，仅在用户明确要求时返回摘要",
+      "maxFiles": 0,
+      "maxChars": 0,
+      "denyAutoRetrieve": true
     }
   },
   "topicSeeds": {
     "enabled": true,
     "interval": 10,
-    "sources": ["L4-个人思考", "地缘战争", "宗教叙事", "金融系列"],
+    "sources": ["L4-个人思考", "金融系列", "地缘战争", "宗教叙事"],
     "maxSeedsPerTurn": 1,
     "promptTemplate": "你刚刚想到一段值得聊的内容：\n【{title}】\n{excerpt}\n\n自然地把它带进对话，不要生硬。可以提问，可以感慨，可以类比，像朋友忽然想到什么就说什么。"
   }

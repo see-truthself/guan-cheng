@@ -83,6 +83,25 @@ function run() {
     assert.strictEqual(verboseLimit({ mode: 'call', intent: 'create' }), 200); // 语音优先
   });
 
+  test('口语陪练（oral 模式）放行长回复', () => {
+    const oral = 'Let me explain this grammar point in detail, with several examples.'.repeat(8);
+    assert.ok(oral.length > 400 && oral.length <= 1500);
+    const r = postLlmCheck(oral, { mode: 'oral' });
+    assert.strictEqual(r.warning, false, 'oral 模式下 600 字不应判 verbose');
+  });
+
+  test('口语陪练超过 1500 字仍报警', () => {
+    const tooLong = 'explain'.repeat(400);
+    assert.ok(tooLong.length > 1500);
+    const r = postLlmCheck(tooLong, { mode: 'oral' });
+    assert.strictEqual(r.warning, true);
+    assert.strictEqual(r.label, 'verbose');
+  });
+
+  test('oral 模式优先于 intent', () => {
+    assert.strictEqual(verboseLimit({ mode: 'oral', intent: 'chat' }), 1500);
+  });
+
   test('"好问题" 开头提醒', () => {
     const r = postLlmCheck('好问题，我觉得...');
     assert.strictEqual(r.warning, true);
