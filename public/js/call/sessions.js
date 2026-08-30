@@ -94,16 +94,34 @@ function deleteSession(id) {
   return null;
 }
 
-/** 初始化：确保至少有一个会话 */
+/** 初始化：确保至少有一个会话，且是今天的 */
 function ensureSession() {
   const currentId = getCurrentSessionId();
   const list = listSessions();
-  if (currentId && list.find(x => x.id === currentId)) return currentId;
-  if (list.length > 0) {
+
+  // 如果当前会话存在且是今天创建的 → 复用
+  if (currentId) {
+    const s = list.find(x => x.id === currentId);
+    if (s && isToday(s.createdAt)) return currentId;
+  }
+
+  // 如果最近的会话是今天的 → 切过去
+  if (list.length > 0 && isToday(list[0].createdAt)) {
     setCurrentSessionId(list[0].id);
     return list[0].id;
   }
+
+  // 今天的会话不存在 → 创建新的（昨天的自动留在历史里）
   return createSession();
+}
+
+/** 判断时间戳是否是今天 */
+function isToday(ts) {
+  const d = new Date(ts);
+  const now = new Date();
+  return d.getFullYear() === now.getFullYear()
+    && d.getMonth() === now.getMonth()
+    && d.getDate() === now.getDate();
 }
 
 /** 保存当前会话的消息 */
@@ -113,6 +131,25 @@ function saveCurrentMessages(msgs) {
   saveSessionMessages(id, msgs);
   updateSessionMeta(id, msgs);
 }
+
+/**
+ * 跨午夜自动归档：每分钟检查一次日期是否变更。
+ * 如果跨天了，把当前会话保留在历史，自动创建新会话。
+ * 不会打断正在进行的对话——只是下次保存时写入新 session。
+ */
+let _lastDay = new Date().toDateString();
+setInterval(() => {
+  const today = new Date().toDateString();
+  if (today !== _lastDay) {
+    _lastDay = today;
+    // 正在生成时不打断，等下一轮空闲再归档
+    if (typeof isGenerating !== 'undefined' && isGenerating) return;
+    console.log('📅 跨午夜，自动创建新会话');
+    createSession();
+    if (typeof messages !== 'undefined') messages.length = 0;
+    if (typeof renderPersistedMessages === 'function') renderPersistedMessages();
+  }
+}, 60000);
 
 /** 按天分组：{ label, sessions[] } */
 function groupSessionsByDay() {
