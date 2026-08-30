@@ -144,15 +144,23 @@ const ABILITIES = [
 function renderAbilitiesSection() {
   const el = sidebarBody.querySelector('[data-section-content="abilities"]');
   if (!el) return;
-  el.innerHTML = ABILITIES.map(a =>
+  const abilityHTML = ABILITIES.map(a =>
     `<div class="sb-ability-item${a.slot ? ' slot' : ''}">
       <span class="sb-ability-dot ${a.active ? 'active' : 'slot'}"></span>
       <span>${a.name}</span>
       <span class="sb-ability-desc">${a.desc}</span>
     </div>`
   ).join('');
+  // 保留技能树/工具树容器，不被 innerHTML 吞掉
+  el.innerHTML = abilityHTML
+    + `<div class="sb-subtree"><div class="sb-subtree-header" data-subtree="skills"><span class="arrow">▹</span>技能</div><div class="sb-subtree-content" data-subtree-content="skills"></div></div>`
+    + `<div class="sb-subtree"><div class="sb-subtree-header" data-subtree="tools"><span class="arrow">▹</span>工具</div><div class="sb-subtree-content" data-subtree-content="tools"></div></div>`;
   // 重新算 maxHeight
   if (!el.classList.contains('collapsed')) el.style.maxHeight = el.scrollHeight + 'px';
+  // 技能/工具重新渲染（容器刚刚重建）
+  renderSkillsSection();
+  renderToolsSection();
+  bindSubtreeToggles();
 }
 renderAbilitiesSection();
 
@@ -291,29 +299,30 @@ function renderToolsSection() {
   if (!el.classList.contains('collapsed')) el.style.maxHeight = el.scrollHeight + 'px';
 }
 
-renderSkillsSection();
-renderToolsSection();
-
 // ===== 能力子树折叠（技能树/工具树） =====
-sidebarBody.querySelectorAll('.sb-subtree-header').forEach(header => {
-  header.addEventListener('click', () => {
-    const subtree = header.dataset.subtree;
-    const content = sidebarBody.querySelector(`[data-subtree-content="${subtree}"]`);
-    if (!content) return;
-    if (header.classList.contains('collapsed')) {
-      header.classList.remove('collapsed');
-      content.classList.remove('collapsed');
-      content.style.maxHeight = content.scrollHeight + 'px';
-    } else {
-      header.classList.add('collapsed');
-      content.classList.add('collapsed');
-    }
+// renderSkillsSection/renderToolsSection/bindSubtreeToggles 由 renderAbilitiesSection 统一调用
+function bindSubtreeToggles() {
+  sidebarBody.querySelectorAll('.sb-subtree-header').forEach(header => {
+    header.addEventListener('click', () => {
+      const subtree = header.dataset.subtree;
+      const content = sidebarBody.querySelector(`[data-subtree-content="${subtree}"]`);
+      if (!content) return;
+      if (header.classList.contains('collapsed')) {
+        header.classList.remove('collapsed');
+        content.classList.remove('collapsed');
+        content.style.maxHeight = content.scrollHeight + 'px';
+      } else {
+        header.classList.add('collapsed');
+        content.classList.add('collapsed');
+      }
+    });
   });
-});
-// 默认展开子树
-sidebarBody.querySelectorAll('.sb-subtree-content').forEach(el => {
-  el.style.maxHeight = el.scrollHeight + 'px';
-});
+  // 默认展开子树
+  sidebarBody.querySelectorAll('.sb-subtree-content').forEach(el => {
+    el.style.maxHeight = el.scrollHeight + 'px';
+  });
+}
+bindSubtreeToggles();
 
 // ===== 历史面板 =====
 const toolHistory = document.getElementById('toolHistory');
