@@ -48,9 +48,16 @@ npm run desktop     # Electron 桌面壳
 - Chrome 自动播放策略：`unlockAudio()` 在首次点击时激活
 - 前端无构建工具，脚本按顺序由 `public/index.html` 加载
 - 人设只写在 `data/confidant.json` / 模式 confidant，禁止在代码里硬编码第二套人格
-- 运行时记忆数据不入 git（events/l1/l2/l3/state/sessions）
+- 运行时记忆数据不入 git（events/l1/l2/l3/state/sessions/ui-store）
 - 烟测用 `vm.Script` 做语法检查，不要 spawn 子进程（受限环境会 EPERM）
 - 环境事实（ffmpeg 路径等）见 [docs/ops-notes.md](docs/ops-notes.md)
+
+## Agent 协作铁律（2026-08-30 起，违反即回滚）
+
+1. **改动只在自己分支上做**——不要直接往 main 提交；合并前由人确认
+2. **提交前必过烟测**——pre-commit 钩子（`core.hooksPath=.githooks`）强制执行，`--no-verify` 勿习惯性使用
+3. **配色体系禁擅改**——观澄 UI 的宣纸淡雅色系是刻意调的；改动现有颜色值/透明度必须先提出讨论，新样式只加新类名
+4. **数据真相源各归其位**——会话 UI 结构 = `data/ui-store/`，对话记忆 = `events.jsonl`，互不读写；新存储需求先对齐边界再动手
 
 ## 架构
 

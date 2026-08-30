@@ -1,0 +1,10 @@
+#!/bin/sh
+# pre-commit — 提交前强制烟测
+# "改内核必须过烟测"的自动化闸门（AGENTS.md 协作铁律）。跳过：git commit --no-verify（勿习惯性使用）
+echo "🔒 pre-commit: 运行烟测..."
+if ! npm run smoke --silent; then
+  echo ""
+  echo "❌ 烟测未通过，提交已拒绝。请修复后重试。"
+  exit 1
+fi
+echo "✅ 烟测通过，允许提交"
