@@ -67,6 +67,10 @@ function saveMessages() {
 }
 
 async function loadPersisted() {
+  // 先等服务端会话快照 adopt 完成，保证读到的 localStorage 是服务端版本
+  if (typeof window.__uiStoreReady !== 'undefined') {
+    try { await window.__uiStoreReady; } catch (e) {}
+  }
   // 多会话模式：从当前 session 加载
   if (typeof ensureSession === 'function') {
     const id = ensureSession();
@@ -134,7 +138,13 @@ async function postRoundProcess(userText, aiText) {
 }
 
 // ===== 初始化 =====
-loadPersisted();
+// 推迟到 DOMContentLoaded：保证 sessions.js 已求值，loadPersisted 能 await
+// 到 __uiStoreReady（服务端会话快照 adopt 完成后再读 localStorage）
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', () => loadPersisted());
+} else {
+  loadPersisted();
+}
 
 // 页面加载时获取知己档案
 (async function loadConfidant() {

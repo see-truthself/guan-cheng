@@ -23,6 +23,7 @@ function listSessions() {
 
 function saveSessionsList(list) {
   try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(list)); } catch (e) {}
+  syncPut('sessions-list', list);
 }
 
 function getSessionMessages(id) {
@@ -33,6 +34,7 @@ function getSessionMessages(id) {
 
 function saveSessionMessages(id, msgs) {
   try { localStorage.setItem(SESSION_PREFIX + id, JSON.stringify(msgs)); } catch (e) {}
+  if (SAFE_ID_RE.test(id)) syncPut('session/' + id, msgs);
 }
 
 function getCurrentSessionId() {
@@ -82,6 +84,7 @@ function deleteSession(id) {
   list = list.filter(x => x.id !== id);
   saveSessionsList(list);
   try { localStorage.removeItem(SESSION_PREFIX + id); } catch (e) {}
+  if (SAFE_ID_RE.test(id)) syncDelete('session/' + id);
   // 如果删的是当前会话，切到第一个或新建
   if (getCurrentSessionId() === id) {
     if (list.length > 0) {
@@ -199,6 +202,7 @@ function getCallTodayMessages() {
 /** 保存当日通话消息 */
 function saveCallTodayMessages(msgs) {
   try { localStorage.setItem(CALL_TODAY_KEY, JSON.stringify(msgs)); } catch (e) {}
+  syncPut('call-today', msgs);
 }
 
 /** 获取历史通话记录（按日期分组） */
@@ -227,6 +231,8 @@ function archiveCallToday() {
   try { localStorage.setItem(CALL_HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
   // 清空当日暂存
   try { localStorage.removeItem(CALL_TODAY_KEY); } catch (e) {}
+  syncPut('call-history', history);
+  syncDelete('call-today');
 }
 
 // ===== 面对面历史：分组 / 回放 / 删除（记录面板「面对面」Tab 用）=====
@@ -323,5 +329,121 @@ function getRecentChatMessages(n = 20) {
   }
   return all.slice(-n);
 }
+
+// ===== 服务端持久化：写穿透 + 启动 adopt-or-migrate =====
+// 真相源边界：data/ui-store/ = 会话 UI 结构（列表/消息/面对面记录）；
+// events.jsonl = 对话记忆（后端 memory 层），两者互不读写。
+// localStorage 从"唯一存储"降级为缓存：每次写入即穿透到服务端；
+// 启动时以服务端快照为准（adopt），服务端为空且本地有数据时由前端发起一次性迁移。
+
+const UI_API = '/api/ui';
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+
+// adopt/migrate 完成前禁止写穿透——防止页面加载时 ensureSession 新建的空会话
+// 把服务端的好数据覆盖掉（时序竞态）
+let uiStoreReady = false;
+
+function syncPut(path, data) {
+  if (!uiStoreReady) return;
+  fetch(`${UI_API}/${path}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  }).catch(() => {}); // 服务端不可达时 localStorage 兜底，不阻塞 UI
+}
+
+function syncDelete(path) {
+  if (!uiStoreReady) return;
+  fetch(`${UI_API}/${path}`, { method: 'DELETE' }).catch(() => {});
+}
+
+/** 把服务端快照写进 localStorage 缓存 */
+function adoptSnapshot(snap) {
+  try {
+    if (Array.isArray(snap.sessionsList)) {
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(snap.sessionsList));
+    }
+    if (snap.currentSessionId && SAFE_ID_RE.test(snap.currentSessionId)) {
+      localStorage.setItem(CURRENT_SESSION_KEY, snap.currentSessionId);
+    }
+    for (const [id, msgs] of Object.entries(snap.sessions || {})) {
+      if (SAFE_ID_RE.test(id) && Array.isArray(msgs)) {
+        localStorage.setItem(SESSION_PREFIX + id, JSON.stringify(msgs));
+      }
+    }
+    if (Array.isArray(snap.callHistory)) {
+      localStorage.setItem(CALL_HISTORY_KEY, JSON.stringify(snap.callHistory));
+    }
+    if (Array.isArray(snap.callToday)) {
+      localStorage.setItem(CALL_TODAY_KEY, JSON.stringify(snap.callToday));
+    }
+  } catch (e) { console.warn('[ui-store] 快照写入缓存失败:', e.message); }
+}
+
+/** adopt 后刷新内存态：当前会话消息若与服务端不一致则覆盖重渲染 */
+function refreshFromStore() {
+  try {
+    const id = getCurrentSessionId();
+    if (id && typeof messages !== 'undefined') {
+      const fresh = getSessionMessages(id);
+      const same = fresh.length === messages.length
+        && fresh.every((m, i) => m && messages[i] && m.content === messages[i].content);
+      if (!same) {
+        messages.length = 0;
+        messages.push(...fresh);
+        if (typeof rerenderChatArea === 'function') rerenderChatArea();
+        else if (typeof renderPersistedMessages === 'function') renderPersistedMessages();
+      }
+    }
+    if (typeof renderHistoryPanel === 'function') renderHistoryPanel();
+  } catch (e) { console.warn('[ui-store] 刷新内存态失败:', e.message); }
+}
+
+async function uiStoreInit() {
+  try {
+    const res = await fetch(`${UI_API}/snapshot`);
+    if (!res.ok) return;
+    const snap = await res.json();
+    const serverHasData = (Array.isArray(snap.sessionsList) && snap.sessionsList.length > 0)
+      || Object.values(snap.sessions || {}).some(m => Array.isArray(m) && m.length > 0)
+      || (Array.isArray(snap.callHistory) && snap.callHistory.length > 0)
+      || (Array.isArray(snap.callToday) && snap.callToday.length > 0);
+
+    if (serverHasData) {
+      // 服务端为准：覆盖本地缓存。渲染统一由 loadPersisted（await 本 Promise 后）执行，
+      // 这里不碰 DOM，避免双路径竞态。
+      adoptSnapshot(snap);
+      return;
+    }
+
+    // 服务端为空 + 本地有数据 → 前端发起一次性迁移（后端拿不到 localStorage）
+    const local = {
+      sessionsList: listSessions(),
+      sessions: {},
+      currentSessionId: getCurrentSessionId(),
+      callHistory: getCallHistory(),
+      callToday: getCallTodayMessages(),
+    };
+    for (const s of local.sessionsList) {
+      const msgs = getSessionMessages(s.id);
+      if (msgs.length > 0) local.sessions[s.id] = msgs;
+    }
+    if (local.sessionsList.length || local.callHistory.length || local.callToday.length) {
+      const r = await fetch(`${UI_API}/import`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(local),
+      });
+      if (r.ok) console.log('📦 localStorage 会话数据已迁移到服务端 ui-store');
+    }
+  } catch (e) {
+    console.warn('[ui-store] 服务端不可达，localStorage 兜底:', e.message);
+  } finally {
+    uiStoreReady = true;
+  }
+}
+
+// 暴露就绪 Promise：loadPersisted 会 await 它，保证读到的是 adopt 后的缓存
+window.__uiStoreReady = uiStoreInit();
 
 console.log('📂 call/sessions.js 已加载');

@@ -781,6 +781,81 @@ app.get('/api/history', (req, res) => {
   }
 });
 
+// ===== 会话 UI 结构持久化（真相源：data/ui-store/；记忆真相源仍是 events.jsonl，互不读写）=====
+const uiStore = require('./lib/storage/ui-store.js');
+
+// 会话 id 仅允许安全字符，防路径穿越
+const SAFE_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+
+// 全量快照（前端启动时 adopt 或判断是否需要迁移）
+app.get('/api/ui/snapshot', (req, res) => {
+  const sessions = {};
+  for (const id of uiStore.listSessionIds()) sessions[id] = uiStore.read(`session-${id}`, []);
+  res.json({
+    sessionsList: uiStore.read('sessions-list', []),
+    sessions,
+    currentSessionId: uiStore.read('current-session', null),
+    callHistory: uiStore.read('call-history', []),
+    callToday: uiStore.read('call-today', []),
+  });
+});
+
+// 一次性迁移：前端检测到服务端为空时，把 localStorage 数据整包导入
+app.post('/api/ui/import', (req, res) => {
+  const { sessionsList = [], sessions = {}, currentSessionId = null, callHistory = [], callToday = [] } = req.body || {};
+  if (!Array.isArray(sessionsList)) return res.status(400).json({ error: 'sessionsList 需为数组' });
+  uiStore.write('sessions-list', sessionsList);
+  if (currentSessionId && SAFE_ID.test(currentSessionId)) uiStore.write('current-session', currentSessionId);
+  let imported = 0;
+  for (const [id, msgs] of Object.entries(sessions)) {
+    if (SAFE_ID.test(id) && Array.isArray(msgs)) { uiStore.write(`session-${id}`, msgs); imported++; }
+  }
+  uiStore.write('call-history', Array.isArray(callHistory) ? callHistory : []);
+  uiStore.write('call-today', Array.isArray(callToday) ? callToday : []);
+  res.json({ ok: true, imported });
+});
+
+// 会话列表（标题/时间/条数元信息）
+app.put('/api/ui/sessions-list', (req, res) => {
+  if (!Array.isArray(req.body)) return res.status(400).json({ error: '需为数组' });
+  uiStore.write('sessions-list', req.body);
+  res.json({ ok: true });
+});
+
+// 单会话消息
+app.put('/api/ui/session/:id', (req, res) => {
+  const { id } = req.params;
+  if (!SAFE_ID.test(id)) return res.status(400).json({ error: '非法会话 id' });
+  if (!Array.isArray(req.body)) return res.status(400).json({ error: '消息需为数组' });
+  uiStore.write(`session-${id}`, req.body);
+  res.json({ ok: true });
+});
+
+app.delete('/api/ui/session/:id', (req, res) => {
+  const { id } = req.params;
+  if (!SAFE_ID.test(id)) return res.status(400).json({ error: '非法会话 id' });
+  uiStore.remove(`session-${id}`);
+  res.json({ ok: true });
+});
+
+// 面对面：当日暂存 + 按日归档
+app.put('/api/ui/call-today', (req, res) => {
+  if (!Array.isArray(req.body)) return res.status(400).json({ error: '需为数组' });
+  uiStore.write('call-today', req.body);
+  res.json({ ok: true });
+});
+
+app.delete('/api/ui/call-today', (req, res) => {
+  uiStore.remove('call-today');
+  res.json({ ok: true });
+});
+
+app.put('/api/ui/call-history', (req, res) => {
+  if (!Array.isArray(req.body)) return res.status(400).json({ error: '需为数组' });
+  uiStore.write('call-history', req.body);
+  res.json({ ok: true });
+});
+
 // ===== 扩展接口槽位（后续接入）=====
 
 // 搜索：支持多种搜索引擎（统一走 lib/web-search.js 链）
