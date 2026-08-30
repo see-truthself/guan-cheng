@@ -99,7 +99,7 @@ async function doProactiveGreeting() {
       callSubtitle.appendChild(div);
       const cleanedMsg = stripMarkdownForSpeech(msg);
       if (cleanedMsg.length >= 2) ttsQueue.push(cleanedMsg);
-      setCallState('SPEAKING');
+      dispatch(EV.TTS_QUEUED);
       playNextTTS();
       waitForTTSComplete().then((fresh) => {
         if (!fresh) { greetingInProgress = false; return; }
@@ -129,7 +129,7 @@ async function doProactiveGreeting() {
       callSubtitle.appendChild(div);
       const cleanedMsg2 = stripMarkdownForSpeech(msg);
       if (cleanedMsg2.length >= 2) ttsQueue.push(cleanedMsg2);
-      setCallState('SPEAKING');
+      dispatch(EV.TTS_QUEUED);
       playNextTTS();
       waitForTTSComplete().then((fresh) => {
         if (!fresh) { greetingInProgress = false; return; }

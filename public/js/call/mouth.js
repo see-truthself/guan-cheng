@@ -79,7 +79,7 @@ async function sendVoiceMessage(text) {
           if (sentences.length > 0) {
             sentences.forEach(s => {
               const cleaned = stripMarkdownForSpeech(s);
-              const last = ttsQueue[ttsQueue.length - 1];
+              const last = ttsQueue.peekLast();
               if (cleaned.length >= 6 && (!last || !isSimilar(last, cleaned))) {
                 ttsQueue.push(cleaned);
               }
@@ -245,24 +245,23 @@ function isSimilar(a, b) {
 
 // ===== TTS 队列 =====
 function playNextTTS() {
-  if (ttsPlaying) return;
-  if (ttsQueue.length === 0) return;
-  ttsPlaying = true;
-  const text = ttsQueue.shift();
+  if (ttsQueue.isPlaying) return;
+  if (ttsQueue.isEmpty) return;
+  const text = ttsQueue.start();
   console.log('🔊 TTS 播放:', text.slice(0, 40));
 
   playDashScopeTTS(text).catch(e => {
     console.warn('⚠️ DashScope TTS 失败:', e.message);
   }).finally(() => {
-    ttsPlaying = false;
-    if (ttsQueue.length > 0) {
+    ttsQueue.finish();
+    if (!ttsQueue.isEmpty) {
       setTimeout(() => playNextTTS(), 150);
     }
   });
 }
 
 function ensureTTSRunning() {
-  if (!ttsPlaying && ttsQueue.length > 0) playNextTTS();
+  if (ttsQueue.shouldContinue) playNextTTS();
 }
 
 function playDashScopeTTS(text) {
@@ -366,7 +365,7 @@ function waitForTTSComplete() {
   return new Promise((resolve) => {
     const timeout = setTimeout(() => {
       console.warn('⚠️ TTS 等待超时，优雅降级');
-      ttsPlaying = false;
+      ttsQueue.finish();
       resolve(gen === callGeneration);
     }, 30000);
 
@@ -376,7 +375,7 @@ function waitForTTSComplete() {
         resolve(false);
         return;
       }
-      if (!ttsPlaying && ttsQueue.length === 0) {
+      if (ttsQueue.isDone) {
         clearTimeout(timeout);
         resolve(true);
       } else {

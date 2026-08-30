@@ -537,8 +537,8 @@ function testCallStateBargeIn() {
   // 状态驱动：SPEAKING 武装打断，其余解除（machine.js setCallState）
   const machine = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'machine.js'), 'utf8');
   assert.match(machine, /state === 'SPEAKING'\) armBargeIn\(\)/);
-  // startListening 在 SPEAKING/PROCESSING 先停音频（ear.js）
-  assert.match(ear, /stopSpeaking\(\);\s*\n\s*setCallState\('LISTENING'\)/);
+  // startListening 在 SPEAKING/PROCESSING 先停音频，然后 dispatch BARGE_IN（ear.js）
+  assert.match(ear, /stopSpeaking\(\);\s*\n\s*dispatch\(E\.BARGE_IN\)/);
   // 打断时复用现成的麦克风流，避免二次请求
   assert.match(ear, /function startVoiceRecording\(existingStream\)/);
   // 持续判定：连续帧超阈值才触发（过滤 TTS 回声毛刺）

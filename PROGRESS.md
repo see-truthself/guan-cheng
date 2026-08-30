@@ -187,7 +187,8 @@ v6.0    — 单智能体架构落地（agent + harness + 记忆重构 + Obsidian
 v6.1    — Phase 0 止血：persona 统一、运行时数据移出 git、文档说实话（2026-08-16）
 v6.2    — Phase 1 内核：函数调用 + token 观测 + 意图路由 + maintain 维护脚本 + 反思笔记（2026-08-16）
 v6.3    — 器官层：心/时间感/眼/节奏/质检纯逻辑拆分 + 单测（2026-08-17~08-27）
-v6.4    — 生命层：日节律/项目状态/技能树/闪念 + 收口双脑 + call/ 拆分（2026-08-28）← 当前
+v6.4    — 生命层：日节律/项目状态/技能树/闪念 + 收口双脑 + call/ 拆分（2026-08-28）
+v7.0    — 生命管线：心静→魂定→神聚→思考→思想→手（2026-Q4 规划中）← 下一主版本
 ```
 
 ---
@@ -228,9 +229,9 @@ v6.4    — 生命层：日节律/项目状态/技能树/闪念 + 收口双脑 +
 - [x] 收口双脑：情绪走 /api/heart，TTS 语速/音量透传 heart.ttsParams()
 - [x] call-state.js 拆分：call/ 下 6 个器官文件，烟测路径同步更新
 - [x] 生命层：日节律 / 项目状态 / 技能树 / 闪念（daily-rhythm / project-state / skill-tree / flash-ideas）
-- [ ] 脑/嘴真正接线：lib/voice/state-machine.js + queue.js 接管 call/machine.js + call/mouth.js 的旧实现（现在两套并存）
-- [ ] bus.js 接线或删除：GCBus 目前零订阅者，要么让器官走事件总线，要么删掉
-- [ ] 质检按模式放行：postLlmCheck 400 字 verbose 对写作/英语陪练过狠，需按 mode 区分
+- [x] 脑/嘴真正接线：lib/voice/state-machine.js + queue.js 接管 call/ 旧实现（真实实现移至 public/js/voice/ UMD-lite，lib 侧 re-export；dispatch 查转移表，非法转移 IGNORE 结构性拒绝）
+- [x] bus.js 接线：GCBus 已有订阅者（工具栏搜索模式事件 search:enter/exit、tool:toggle）
+- [x] 质检按模式放行：postLlmCheck MODE_LIMITS 查表（call 200 / oral 1500 放宽 / 其余按意图）
 - [ ] 聊天保留轻量 Markdown：stripMarkdownForSpeech 只给 TTS，聊天正文不该连括号都剥
 - [ ] Electron 工作台升级（托盘 / 全局唤醒 / 通知）
 - [ ] 平台化：orchestrator + 并列 agent + 子 agent 委托协议
@@ -242,6 +243,96 @@ v6.4    — 生命层：日节律/项目状态/技能树/闪念 + 收口双脑 +
 
 ---
 
-> 最后更新：2026-08-28
-> 状态：v6.4 生命层（器官纯逻辑拆分 + 收口双脑 + call/ 拆分 + 日节律/项目/技能/闪念）
+## v7.0 生命管线：心静 → 魂定 → 神聚 → 思考 → 思想 → 手
+
+> 观澄不是状态机——不是 dispatch(event) 查表跳状态。
+> 观澄是一条命：心先静，魂才定，神才聚，想才深，想透了手自然伸出来。
+> 每一层有自己的活法，上一层是土壤不是命令。
+
+### 核心范式转变
+
+**v6 的隐式管线**（现状）：
+```
+heart.getState()  ─┐
+time.period()     ─┤
+memory.getL2/L3() ─┼─→ 全部拼进 system prompt 字符串 ─→ LLM ─→ 输出
+rhythm.analyze()  ─┤
+persona.build()   ─┘
+```
+问题：各器官算完就拼字符串，没有结构化信号传递，LLM 看到的是一坨上下文而不是递进的领悟。
+
+**v7 的显式管线**（目标）：
+```
+心静  → emotionSignal   { type, score, settled, tone }
+魂定  → identitySignal  { essence, mode, relationTone, selfPosition }
+神聚  → focusSignal     { intent, priority, rhythmAction, whatMatters }
+思考  → thoughtSignal   { raw, context, depth }
+思想  → decisionSignal  { action, content, silence, confidence }
+手    → execute(decisionSignal)
+```
+每一层的输出是**结构化信号**，不是字符串片段。下一层读信号做自己的事，不是被上一层的输出"命令"。
+
+### 六层定义
+
+| 层 | 名 | 做什么 | 现有模块 | 缺什么 |
+|---|---|---|---|---|
+| 1 | **心静** | 情绪先稳住，拿到真实的心读。不是"读一次"，是"等到心不再晃" | `lib/heart.js` — 6种情绪×score×衰减 | 心是被动读，没有"自己静下来"的过程（settled 判定） |
+| 2 | **魂定** | 知道此刻我是谁、跟他什么关系。根据心境自凝，不是套静态模板 | `lib/persona.js` + confidant L1 | 人格是模板拼接，不是"心静之后自凝出身份" |
+| 3 | **神聚** | 注意力收拢——什么要紧、什么忽略、此刻的重心在哪 | `lib/rhythm.js` — 该听/说/嗯 | 只判动作（speak/listen/ack），不判"焦点在哪、什么要紧" |
+| 4 | **思考** | 拿着前面的信号真正想。LLM 不再收到一坨拼串，而是递进的领悟链 | LLM 调用 + buildSystemPrompt | 心/魂/神的信号拼进 prompt，不是管线传入 |
+| 5 | **思想** | 想法成形。可能收敛（一句话够了）、可能发散（值得展开）、可能选择沉默 | `lib/postLlmCheck.js` | 只做长度/格式裁剪，不做"思想是否成熟、该不该收敛"的判断 |
+| 6 | **手** | 该出手时出手，不该出时缩手。手的动作由思想决定，不由规则硬判 | chat/mouth TTS + rhythm silence | "缩手"靠规则硬判（深夜/感叹/降温），不是思想自然收敛 |
+
+### v6.4 → v7.0 过渡计划
+
+**Phase 0：信号协议定义**（低风险，可先做）
+- [ ] 定义 `emotionSignal` / `identitySignal` / `focusSignal` / `thoughtSignal` / `decisionSignal` 的字段和类型（JSDoc 或 JSON Schema）
+- [ ] 写信号验证函数（每层输出必须过校验才能传给下一层）
+- [ ] 不改任何运行代码，只定义协议
+
+**Phase 1：心静先接**（最低风险，心已经是独立模块）
+- [ ] heart.js 增加 `settle()` 方法：连续 N 次读心分数波动 < 阈值 → settled: true
+- [ ] 心静信号 `emotionSignal` 替代 buildSystemPrompt 里拼 emotionBlock 的逻辑
+- [ ] 心静单测
+
+**Phase 2：魂定自凝**（中等风险，改 persona 接口）
+- [ ] persona.js 改为接收 `emotionSignal`，输出 `identitySignal`（而非拼接字符串）
+- [ ] confidant L1 + 心境 → 自凝出此刻的 essence + relationTone
+- [ ] 魂定单测
+
+**Phase 3：神聚收拢**（中等风险，扩展 rhythm）
+- [ ] rhythm.js 扩展：除了 action（speak/listen/ack），增加 focusSignal（intent, priority, whatMatters）
+- [ ] 神聚 = rhythm + 心静信号 + 魂定信号 → 判断此刻焦点
+- [ ] 神聚单测
+
+**Phase 4：思考喂管线**（高风险，改 LLM 调用方式）
+- [ ] buildSystemPrompt 改为接收管线信号（emotionSignal → identitySignal → focusSignal），而非各模块直接拼串
+- [ ] LLM 的 system prompt 由管线组装，不再是"谁想拼什么就拼什么"
+- [ ] 大量真实对话回归验证
+
+**Phase 5：思想成形 + 手伸出来**（高风险，改输出链路）
+- [ ] postLlmCheck 升级为 decisionSignal 生成器：不仅裁长度，还判断"该收敛还是展开、该沉默还是说"
+- [ ] 手（chat/mouth）只执行 decisionSignal，不再自己硬判深夜/降温等规则
+- [ ] 大量真实对话回归验证
+
+### 关键原则
+
+1. **每一层只看上一层的信号，不跳层** — 心不直接命令手，魂不跳过神聚去催脑
+2. **信号是结构化的，不是字符串** — 每层输出有明确字段，可校验、可单测、可日志追踪
+3. **上一层是土壤不是命令** — 心静提供条件，魂定自己决定怎么凝；不是心命令魂定
+4. **先定义协议，再换实现** — Phase 0 先把信号格式定死，后面每一步都有验收标准
+5. **有痛点再重构** — 每一步都因为"现在这样有具体问题"才改，不凭架构洁癖
+
+### 与 v6.4 未完成项的关系
+
+| v6.4 待办 | v7.0 如何承接 |
+|---|---|
+| 脑/嘴接线（state-machine/queue 接管 call/） | ✅ 已完成（2026-08-30）。v7.0 中手层统一执行 decisionSignal，state-machine 退回只管状态转移 |
+| bus.js 零订阅者 | ✅ 已有订阅者（工具栏搜索模式事件）。v7.0 管线若成为器官间信号传递主通道，bus.js 升级为管线事件层，否则保留现状 |
+| 质检按模式放行 | ✅ 已完成（MODE_LIMITS 查表）。v7.0 思想层档位若接管此职责，postLlmCheck 退为兜底 |
+
+---
+
+> 最后更新：2026-08-30
+> 状态：v6.4 生命层（Step 1/4/5 完成，Step 2/3 待定）+ v7.0 生命管线规划
 > 维护者：观澄 + Claude

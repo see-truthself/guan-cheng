@@ -53,38 +53,45 @@ npm.cmd run desktop # Electron 桌面壳
   │  —— 器官层（纯逻辑，零浏览器依赖，可单测）——
   ├─ lib/heart.js            心：情绪状态机 + 衰减 + 涌现 + TTS 参数映射
   ├─ lib/time.js             时间感：时段/重逢/沉默检测/主动搭话策略
-  ├─ lib/postLlmCheck.js     回复质检：检出「作为AI」等出戏话，下一轮温和修正
+  ├─ lib/rhythm.js           节奏：回合感知引擎（心+时间+回合序列 → 听/说/嗯 + 停顿时长）
+  ├─ lib/postLlmCheck.js     回复质检：检出「作为AI」等出戏话，按意图/模式放行 verbose 阈值
   ├─ lib/daily-rhythm.js     日节律：早间简报 + 晚间复盘
   ├─ lib/project-state.js    项目状态追踪（「我在做什么」）
   ├─ lib/skill-tree.js       技能树（「我会什么」+ 熟练度）
   ├─ lib/flash-ideas.js      闪念捕捉（灵光一现 → 可升格 L2，过期遗忘）
-  ├─ lib/preLlmCheck.js      前置检查（闲聊免 LLM 快速应答）
-  ├─ lib/voice/              语音纯逻辑（state-machine / queue）
-  └─ lib/senses/eye.js       眼：摄像头帧差判定（re-export 到 public 版）
+  ├─ lib/preLlmCheck.js      前置检查（红线/DND 免 LLM 快速应答）
+  ├─ lib/web-search.js       网页搜索链（Tavily→千帆→SearXNG→DuckDuckGo）+ 正文提取
+  ├─ lib/voice/              语音纯逻辑 re-export（真身在 public/js/voice/，UMD-lite）
+  └─ lib/senses/eye.js       眼 re-export（真身在 public/js/senses/eye.js，UMD-lite）
 
-server.js（766 行）
+server.js（873 行）
   ├─ StepFun 云端 LLM
   ├─ /api/chat，SSE 流式对话（Agent 模式，Web 壳挂 knowledge + browser）
   ├─ /api/asr，StepFun 语音识别（前端 base64 JSON 传输）
   ├─ /api/dashscope-tts，DashScope CosyVoice（透传 heart 的 rate/volume）
   ├─ /api/rhythm，对话节奏判断（沉默时「该不该接话」的 LLM 轻量兜底）
-  ├─ /api/heart，心状态（前端读情绪 + TTS 参数）
+  ├─ /api/heart，心状态；/api/time，时段；/api/confidant，档案；/api/history，历史
   ├─ /api/project，项目状态；/api/flash，闪念；/api/skills，技能树
   ├─ /api/morning-brief，早间简报；/api/evening-review，晚间复盘
+  ├─ /api/search，网页搜索；/api/knowledge，Obsidian 检索；/api/mcp，MCP（待接入）
   └─ /api/health，健康检查
 
 前端 public/js/（浏览器脚本，无构建工具，按 <script> 顺序加载）：
   ├─ ink-engine.js           墨迹渲染
   ├─ senses/eye.js           眼（UMD-lite，纯逻辑）
-  ├─ rhythm.js               对话节奏决策（纯逻辑）
-  ├─ voice/bus.js            器官事件总线（GCBus，暂未接线）
-  ├─ call/state.js           通话系统共享状态（唯一真相源）
+  ├─ rhythm.js               对话节奏决策（纯逻辑，通话沉默搭话）
+  ├─ voice/bus.js            器官事件总线（GCBus，工具栏 search/tool 事件已接线）
+  ├─ voice/state-machine.js  脑（UMD-lite，状态机核心）
+  ├─ voice/queue.js          嘴（UMD-lite，TTS 队列纯状态）
+  ├─ call/state.js           通话系统共享状态（callMachine + ttsQueue 实例，唯一真相源）
+  ├─ call/sessions.js        多会话（面对面历史与文字对话隔离存储）
   ├─ call/sense.js           眼：摄像头感知
   ├─ call/greet.js           问候
-  ├─ call/machine.js         脑：状态机 + 接听/挂断
+  ├─ call/machine.js         脑：dispatch 状态机 + 接听/挂断
   ├─ call/ear.js             耳：录音 + ASR + 打断 + 沉默节奏
   ├─ call/mouth.js           嘴：TTS 队列 + 字幕 + 发送 + stripMarkdown
-  ├─ chat.js                 文字聊天（停笔/工具过程可视化）
+  ├─ chat.js                 文字聊天（停笔/工具过程可视化/search 模式）
+  ├─ sidebar.js              侧栏（心/能力/记忆/项目 + 历史面板 + 工具栏）
   └─ app.js                  模式切换
 ```
 

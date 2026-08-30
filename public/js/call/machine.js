@@ -15,16 +15,33 @@ const STATE_TEXT = {
   PROCESSING: '墨在晕染...', SPEAKING: '观澄在说...'
 };
 
-function setCallState(state) {
+/**
+ * dispatch(eventType) — 状态机驱动状态转移
+ *
+ * 通过 callMachine.next(event) 查转移表，合法转移自动推进，
+ * 非法转移（IGNORE）打印警告但不阻断（兼容遗留强制跳转）。
+ */
+const E = EV;  // 引用 state.js 挂的全局事件常量
+
+function dispatch(eventType) {
+  const { state, effects } = callMachine.next({ type: eventType });
+  if (effects[0] === GuanchengVoiceMachine.EFFECTS.IGNORE) {
+    console.warn(`[machine] 未映射转移: ${callState} + ${eventType}，保持 ${state}`);
+  } else {
+    console.log(`[machine] ${eventType}: ${callState} → ${state}`);
+  }
+  applyCallState(state);
+}
+
+/** 内部：应用状态到 DOM + 全局变量（原 setCallState 的 UI 逻辑） */
+function applyCallState(state) {
   callState = state;
   Object.values(STATE_CLASSES).forEach(c => avatarWrap.classList.remove(c));
   avatarWrap.classList.add(STATE_CLASSES[state]);
   setInkState(state);
   callStatus.textContent = STATE_TEXT[state];
   hangupBtn.title = state === 'IDLE' ? '接听' : '挂断';
-  // 同步 Mini 墨迹状态
   miniInkState = state;
-  // 状态驱动打断监听：SPEAKING 武装，其余状态解除
   if (state === 'SPEAKING') armBargeIn(); else disarmBargeIn();
 }
 
@@ -50,7 +67,7 @@ function unlockAudio() {
 async function playGreeting(callback) {
   if (greetingInProgress) return;
   greetingInProgress = true;
-  setCallState('PROCESSING');
+  dispatch(E.CALL_STARTED);
   callSubtitle.innerHTML = '';
 
   // 优先用面对面历史，回退到文字对话
@@ -116,7 +133,7 @@ async function playGreeting(callback) {
     if (callState === 'IDLE') { greetingInProgress = false; return; }
     const cleanedGreeting = stripMarkdownForSpeech(msg);
     if (cleanedGreeting.length >= 2) ttsQueue.push(cleanedGreeting);
-    setCallState('SPEAKING');
+    dispatch(E.TTS_QUEUED);
     playNextTTS();
 
     waitForTTSComplete().then((fresh) => {
@@ -134,7 +151,7 @@ async function playGreeting(callback) {
     if (callState === 'IDLE') { greetingInProgress = false; return; }
     const cleanedFallback = stripMarkdownForSpeech(fallback);
     if (cleanedFallback.length >= 2) ttsQueue.push(cleanedFallback);
-    setCallState('SPEAKING');
+    dispatch(E.TTS_QUEUED);
     playNextTTS();
     waitForTTSComplete().then((fresh) => {
       if (!fresh) { greetingInProgress = false; return; }
@@ -171,7 +188,7 @@ function startCall() {
 
   if (Date.now() - greetingCooldown < GREETING_COOLDOWN) {
     console.log('📞 冷却期内，跳过问候直接倾听');
-    setCallState('LISTENING');
+    dispatch(E.CALL_RESUME);
     startListening();
     return;
   }
@@ -184,10 +201,10 @@ function hangup() {
   bumpGeneration();
   stopRecording(); stopSpeaking();
   stopSilenceTimer(); stopCameraSense();
-  ttsQueue = []; ttsPlaying = false; restartAttempts = 0;
+  ttsQueue.clear(); restartAttempts = 0;
   greetingInProgress = false;
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
-  setCallState('IDLE');
+  dispatch(E.CALL_ENDED);
   hangupBtn.classList.remove('active');
   hangupBtn.innerHTML = '&#9743;';
   hangupBtn.title = '接听';

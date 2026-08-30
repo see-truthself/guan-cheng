@@ -74,7 +74,7 @@ function startListening() {
 
   if (callState === 'SPEAKING' || callState === 'PROCESSING') {
     stopSpeaking();
-    setCallState('LISTENING');
+    dispatch(E.BARGE_IN);
   }
   if (callState !== 'IDLE' && callState !== 'LISTENING') return;
 
@@ -110,12 +110,12 @@ function delayedStartListening(delay = 600) {
 function stopSpeaking() {
   if (abortCurrentTTS) { try { abortCurrentTTS(); } catch (e) {} abortCurrentTTS = null; }
   if (currentAudio) { currentAudio.pause(); currentAudio = null; }
-  ttsQueue = []; ttsPlaying = false;
+  ttsQueue.clear();
   stopSilenceTimer();
 }
 
-function setProcessing() { stopRecording(); setCallState('PROCESSING'); }
-function setSpeaking()   { setCallState('SPEAKING'); }
+function setProcessing() { stopRecording(); dispatch(E.RECORDING_FINISHED); }
+function setSpeaking()   { dispatch(E.LLM_FIRST_TOKEN); }
 
 // ===== 打断机制 =====
 function armBargeIn() {
@@ -176,7 +176,7 @@ function disarmBargeIn() {
 function interruptForUser(stream) {
   console.log('🖐️ 打断：用户开口');
   stopSpeaking();
-  setCallState('LISTENING');
+  dispatch(E.BARGE_IN);
   startVoiceRecording(stream);
 }
 
@@ -263,7 +263,7 @@ async function askRhythmLlm(lastUserText) {
 
 async function sendProactiveMessage() {
   stopRecording();
-  setCallState('PROCESSING');
+  dispatch(E.SILENCE_TIMEOUT);
   bumpGeneration();
 
   const recentText = messages.map(m => m.content).join(' ').slice(-200);
@@ -354,7 +354,7 @@ async function startVoiceRecording(existingStream) {
       const blob = new Blob(audioChunks, { type: 'audio/webm' });
       audioChunks = [];
       isRecording = false;
-      setCallState('PROCESSING');
+      dispatch(E.RECORDING_FINISHED);
 
       try {
         const text = await sendToASR(blob);
@@ -363,12 +363,12 @@ async function startVoiceRecording(existingStream) {
           await sendVoiceMessage(text.trim());
         } else {
           callSubtitle.innerHTML = '';
-          setCallState('LISTENING');
+          dispatch(E.ASR_EMPTY);
         }
       } catch (err) {
         console.error('🎤 ASR 失败:', err);
         callSubtitle.innerHTML = '<div class="subtitle-line assistant" style="color:rgba(180,60,40,0.5)">没听清，再说一次</div>';
-        setCallState('LISTENING');
+        dispatch(E.ASR_FAILED);
       }
 
       stream.getTracks().forEach(t => t.stop());
@@ -377,7 +377,7 @@ async function startVoiceRecording(existingStream) {
 
     mediaRecorder.start(100);
     isRecording = true;
-    setCallState('LISTENING');
+    // 状态已在 LISTENING（由 CALL_RESUME / BARGE_IN / ASR_EMPTY / ASR_FAILED 设定），no-op
     startSilenceTimer();
 
     recordingTimer = setTimeout(() => {
@@ -397,7 +397,7 @@ async function startVoiceRecording(existingStream) {
     } else {
       callStatus.textContent = '麦克风启动失败: ' + err.message;
     }
-    setCallState('IDLE');
+    dispatch(E.CALL_ENDED);
   }
 }
 

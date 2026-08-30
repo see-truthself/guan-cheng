@@ -131,6 +131,10 @@
     },
 
     // --- 用户打断 ---
+    [`${STATES.PROCESSING}:${EVENTS.BARGE_IN}`]: {
+      state: STATES.LISTENING,
+      effects: [EFFECTS.STOP_TTS, EFFECTS.START_RECORDING],
+    },
     [`${STATES.SPEAKING}:${EVENTS.BARGE_IN}`]: {
       state: STATES.LISTENING,
       effects: [EFFECTS.STOP_TTS, EFFECTS.START_RECORDING],

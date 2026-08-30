@@ -1,26 +1,11 @@
-## 接通工具栏：📖 知识库 + 🌐 搜索环境
+## 收尾：核对另一平台语音层工作的遗留项
 
-### 已就绪（之前已落盘，不再动）
-- `data/obsidian-config.json` 对准新 vault，检索已验证 4/4 命中
-- `lib/obsidian-retrieval.js` 检索升级（双字词分词 + 标题加权）
+代码层面已完成且与计划相符，只剩两件收尾：
 
-### 1. 新建 `lib/web-search.js`（搜索统一模块）
-把 `browser.js` 里的千帆/SearXNG/DuckDuckGo 逻辑抽出共用，新增：
-- Tavily 槽位（读 `TAVILY_API_KEY`，未配置自动跳过）、Exa 槽位（`EXA_API_KEY`）
-- Jina Reader 免 key 读网页正文（`r.jina.ai`），失败回落现有正则抓取
-- `browser.js` 改为委托此模块，行为不变
+1. **更新 PROGRESS.md**：
+   - 待办三条勾掉：`脑/嘴真正接线`（已完成）、`质检按模式放行`（MODE_LIMITS 已实现）、`bus.js 接线或删除`（工具栏搜索事件已是订阅者）
+   - 删除/修正文末"质检按模式放行 → Phase 5 才处理"的自相矛盾说明
 
-### 2. `server.js` 两个桩落地（只动这两个函数）
-- `/api/search`：URL → Jina 读正文；否则按 engine 分发——baidu→千帆（现在就能用）、google/bing/deep→Tavily（无 key 回落千帆兜底）、exa→Exa（无 key 返回提示）
-- `/api/knowledge`：query→真实 vault 检索返回笔记+来源；list→返回目录清单
+2. **跑 `npm run smoke`**：确认 state-machine/queue/全部用例绿（计划模式刚才拦掉了，需要退出后执行）；若有用例失败则修复
 
-### 3. 前端接线
-- **搜索环境（持续模式）**：点 🌐 选引擎后，输入框进入搜索模式（placeholder 变化提示），每条输入都执行搜索并显示 🔍 结果气泡；再点 🌐 或面板里「退出搜索」回到聊天。普通聊天不受影响。
-- **知识库**：`翻笔记：`/`查档案：` 前缀 → 调 `/api/knowledge` 显示 📖 笔记摘录 + 来源。
-
-### 4. `.env.example` 补槽位
-`TAVILY_API_KEY` / `EXA_API_KEY` 注释行（你以后注册了填 `.env.local` 即启用，不改代码）
-
-### 验证与提交
-- 权限门控补验（金融关键词、50.个人 拒绝）+ `npm run smoke` + curl 实测两接口
-- **不提交 git**：chat.js/server.js 里混着你未完成的 rhythm 改动，等它完成后一起提交
+3. 若烟测全绿：整个工作区（rhythm + 工具栏接线 + 语音层收尾）可以一起提交 git——提交信息概括这三摊工作

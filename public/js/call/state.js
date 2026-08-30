@@ -15,7 +15,9 @@ var L3_KEY  = 'guancheng-l3';
 var MOOD_KEY = 'guancheng-mood';
 
 // ===== 通话状态 =====
-var callState         = 'IDLE';    // IDLE / LISTENING / PROCESSING / SPEAKING
+var callMachine       = GuanchengVoiceMachine.createMachine();
+var callState         = callMachine.state;  // IDLE / LISTENING / PROCESSING / SPEAKING
+var EV                = GuanchengVoiceMachine.EVENTS;  // 事件类型别名，供 call/ 各模块使用
 var callGeneration    = 0;         // 代际计数：每轮通话/发言/打断递增，陈旧异步回调据此丢弃
 var greetingInProgress = false;    // 防止问候重复触发
 var greetingCooldown  = 0;         // 问候冷却（ms），防止多入口重复问候
@@ -25,8 +27,7 @@ var GREETING_COOLDOWN = 15000;     // 15 秒内不重复问候
 var currentMood = { type: 'calm', score: 50, rate: 0.95, volume: 55 };
 
 // ===== TTS =====
-var ttsQueue      = [];
-var ttsPlaying    = false;
+var ttsQueue      = GuanchengVoiceQueue.createQueue();
 var currentAudio  = null;
 var abortCurrentTTS = null;       // 当前 TTS 的中止函数
 

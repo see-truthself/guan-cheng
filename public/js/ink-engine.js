@@ -224,7 +224,7 @@ inkCanvas.addEventListener('click', () => {
   switch (callState) {
     case 'IDLE': startCall(); break;
     case 'SPEAKING':
-      stopSpeaking(); ttsQueue = [];
+      stopSpeaking(); ttsQueue.clear();
       if (currentAudio) { currentAudio.pause(); currentAudio = null; }
       startListening(); break;
     case 'LISTENING':  hangup(); break;
