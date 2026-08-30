@@ -229,6 +229,75 @@ function archiveCallToday() {
   try { localStorage.removeItem(CALL_TODAY_KEY); } catch (e) {}
 }
 
+// ===== 面对面历史：分组 / 回放 / 删除（记录面板「面对面」Tab 用）=====
+
+/** 'YYYY-MM-DD' → 当天本地 0 点时间戳 */
+function dayStartTs(dateStr) {
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  return new Date(y, m - 1, d).getTime();
+}
+
+/** 今天的历史记录键（与 archiveCallToday 同一算法：UTC ISO 日期） */
+function callDayKeyNow() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * 面对面历史按天分组（今天/昨天/近7天/近30天/更早）。
+ * 当日条目 = call-history 今日记录 + call-today 未归档实时消息合并。
+ * 纯逻辑，可单测。
+ * @returns {Array<{label: string, items: Array<{date: string, count: number}>}>}
+ */
+function groupCallHistoryByDay() {
+  const now = new Date();
+  const todayTs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const cutoffs = [
+    { label: '今天', min: todayTs, items: [] },
+    { label: '昨天', min: todayTs - 86400000, items: [] },
+    { label: '近 7 天', min: todayTs - 7 * 86400000, items: [] },
+    { label: '近 30 天', min: todayTs - 30 * 86400000, items: [] },
+    { label: '更早', min: 0, items: [] },
+  ];
+
+  const byDate = new Map();
+  for (const h of getCallHistory()) {
+    if (h && h.date && Array.isArray(h.messages)) {
+      byDate.set(h.date, (byDate.get(h.date) || 0) + h.messages.length);
+    }
+  }
+  const todayLive = getCallTodayMessages();
+  if (todayLive.length > 0) {
+    const key = callDayKeyNow();
+    byDate.set(key, (byDate.get(key) || 0) + todayLive.length);
+  }
+
+  for (const [date, count] of byDate) {
+    const ts = dayStartTs(date);
+    const g = cutoffs.find(c => ts >= c.min) || cutoffs[cutoffs.length - 1];
+    g.items.push({ date, count });
+  }
+  for (const g of cutoffs) g.items.sort((a, b) => b.date.localeCompare(a.date));
+  return cutoffs.filter(c => c.items.length > 0);
+}
+
+/** 取某日（YYYY-MM-DD）完整面对面对话；当日 = 归档记录 + 未归档实时消息 */
+function getCallDayMessages(date) {
+  const msgs = [];
+  const h = getCallHistory().find(x => x.date === date);
+  if (h && Array.isArray(h.messages)) msgs.push(...h.messages);
+  if (date === callDayKeyNow()) msgs.push(...getCallTodayMessages());
+  return msgs;
+}
+
+/** 删除某日面对面记录（当日同时清掉未归档实时消息） */
+function deleteCallDay(date) {
+  if (date === callDayKeyNow()) {
+    try { localStorage.removeItem(CALL_TODAY_KEY); } catch (e) {}
+  }
+  const history = getCallHistory().filter(h => h.date !== date);
+  try { localStorage.setItem(CALL_HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
+}
+
 /** 面对面检索文字对话（只读，不写入） */
 function searchChatMessages(keyword) {
   const results = [];

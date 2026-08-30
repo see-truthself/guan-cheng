@@ -853,3 +853,58 @@ body {
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ===== 记录面板：文字/面对面 页签 + 面对面回放 ===== */
+.history-tabs {
+  display: flex; gap: 4px;
+}
+.history-tab {
+  border: none; background: transparent;
+  font-size: 11px; letter-spacing: 2px;
+  color: rgba(138,126,114,0.45);
+  padding: 3px 10px; border-radius: 6px;
+  cursor: pointer; transition: color 0.2s, background 0.2s;
+}
+.history-tab:hover { color: rgba(58,53,48,0.7); }
+.history-tab.active {
+  color: rgba(58,53,48,0.8);
+  background: rgba(138,126,114,0.10);
+}
+
+.call-replay-header {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px 6px;
+  font-size: 11px; letter-spacing: 1px;
+  color: rgba(58,53,48,0.45);
+}
+.call-replay-back {
+  border: none; background: transparent;
+  color: rgba(138,126,114,0.7); cursor: pointer;
+  font-size: 12px; padding: 2px 4px;
+  transition: color 0.2s;
+}
+.call-replay-back:hover { color: rgba(58,53,48,0.85); }
+.call-replay-body {
+  overflow-y: auto; max-height: 320px; padding: 4px 12px 12px;
+}
+.call-replay-msg {
+  margin: 8px 0; padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px; line-height: 1.7;
+  background: rgba(138,126,114,0.06);
+}
+.call-replay-msg.user {
+  background: rgba(90,110,140,0.08);
+  margin-left: 24px;
+}
+.call-replay-msg.assistant {
+  margin-right: 24px;
+}
+.call-replay-role {
+  display: block; font-size: 10px; letter-spacing: 1px;
+  color: rgba(138,126,114,0.5); margin-bottom: 2px;
+}
+.call-replay-msg p {
+  margin: 0; white-space: pre-wrap; word-break: break-word;
+  color: rgba(58,53,48,0.75);
+}

@@ -331,7 +331,31 @@ const historyPanelClose = document.getElementById('historyPanelClose');
 const historyPanelBody = document.getElementById('historyPanelBody');
 const collapsedGroups = new Set();
 
+// 记录面板状态：text = 文字会话列表；call = 面对面按日列表；call-replay = 面对面某日回放
+let historyTab = 'text';
+let callReplayDate = null;
+
+function setHistoryTab(tab) {
+  historyTab = tab;
+  callReplayDate = null;
+  document.querySelectorAll('.history-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.histab === tab);
+  });
+  renderHistoryPanel();
+}
+
+// 页签绑定（一次）
+document.querySelectorAll('.history-tab').forEach(btn => {
+  btn.addEventListener('click', () => setHistoryTab(btn.dataset.histab));
+});
+
 function renderHistoryPanel() {
+  if (historyTab === 'call') return renderCallPanel();
+  callReplayDate = null;
+  renderTextPanel();
+}
+
+function renderTextPanel() {
   const groups = groupSessionsByDay();
   const currentId = getCurrentSessionId();
   let html = '';
@@ -438,6 +462,116 @@ function doDeleteSession(id) {
     rerenderChatArea();
   }
   renderHistoryPanel();
+}
+
+// ===== 面对面 Tab：按日列表 + 某日回放 =====
+
+function callDayLabel(date) {
+  const parts = String(date).split('-').map(Number);
+  return `${parts[1]}月${parts[2]}日`;
+}
+
+function renderCallPanel() {
+  if (callReplayDate) return renderCallReplay();
+
+  const groups = groupCallHistoryByDay();
+  let html = '';
+
+  for (const group of groups) {
+    const isCollapsed = collapsedGroups.has('call-' + group.label);
+    html += `<div class="session-group">`;
+    html += `<div class="session-group-header${isCollapsed ? ' collapsed' : ''}" data-call-group="${group.label}">`;
+    html += `<span class="arrow">▾</span>${group.label}`;
+    html += `</div>`;
+    html += `<div class="session-group-list${isCollapsed ? ' collapsed' : ''}" data-call-group-list="${group.label}">`;
+
+    for (const item of group.items) {
+      html += `<div class="session-item" data-call-date="${item.date}">`;
+      html += `<span class="session-item-title">${callDayLabel(item.date)} · ${item.count} 条</span>`;
+      html += `<button type="button" class="delete-btn" data-call-delete="${item.date}" title="删除">✕</button>`;
+      html += `</div>`;
+    }
+
+    html += `</div></div>`;
+  }
+
+  if (!html) {
+    html = `<div style="padding:20px 14px;font-size:12px;color:rgba(138,126,114,0.35);text-align:center;letter-spacing:1px;">还没有面对面的对话</div>`;
+  }
+
+  historyPanelBody.innerHTML = html;
+
+  historyPanelBody.querySelectorAll('.session-group-list:not(.collapsed)').forEach(el => {
+    el.style.maxHeight = el.scrollHeight + 'px';
+  });
+
+  // 分组折叠
+  historyPanelBody.querySelectorAll('[data-call-group]').forEach(header => {
+    header.addEventListener('click', () => {
+      const label = header.dataset.callGroup;
+      const list = historyPanelBody.querySelector(`[data-call-group-list="${label}"]`);
+      if (collapsedGroups.has('call-' + label)) {
+        collapsedGroups.delete('call-' + label);
+        header.classList.remove('collapsed');
+        list.classList.remove('collapsed');
+        list.style.maxHeight = list.scrollHeight + 'px';
+      } else {
+        collapsedGroups.add('call-' + label);
+        header.classList.add('collapsed');
+        list.classList.add('collapsed');
+      }
+    });
+  });
+
+  // 某日回放
+  historyPanelBody.querySelectorAll('.session-item[data-call-date]').forEach(item => {
+    item.addEventListener('click', (e) => {
+      if (e.target.classList.contains('delete-btn')) return;
+      callReplayDate = item.dataset.callDate;
+      renderHistoryPanel();
+    });
+  });
+
+  // 删除某日
+  historyPanelBody.querySelectorAll('[data-call-delete]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const date = btn.dataset.callDelete;
+      if (confirm(`删除 ${callDayLabel(date)} 的面对面记录？`)) {
+        deleteCallDay(date);
+        renderHistoryPanel();
+      }
+    });
+  });
+}
+
+function renderCallReplay() {
+  const msgs = getCallDayMessages(callReplayDate);
+  let html = `<div class="call-replay-header">`;
+  html += `<button type="button" class="call-replay-back" id="callReplayBack">← 返回</button>`;
+  html += `<span>${callDayLabel(callReplayDate)} · ${msgs.length} 条</span>`;
+  html += `</div>`;
+  html += `<div class="call-replay-body">`;
+
+  if (msgs.length === 0) {
+    html += `<div style="padding:20px 14px;font-size:12px;color:rgba(138,126,114,0.35);text-align:center;">这一天没有对话</div>`;
+  }
+  for (const m of msgs) {
+    const isUser = m.role === 'user';
+    html += `<div class="call-replay-msg ${isUser ? 'user' : 'assistant'}">`;
+    html += `<span class="call-replay-role">${isUser ? '你' : '观澄'}</span>`;
+    html += `<p>${escapeHtml(String(m.content || ''))}</p>`;
+    html += `</div>`;
+  }
+  html += `</div>`;
+
+  historyPanelBody.innerHTML = html;
+
+  const back = document.getElementById('callReplayBack');
+  if (back) back.addEventListener('click', () => {
+    callReplayDate = null;
+    renderHistoryPanel();
+  });
 }
 
 // 历史 panel toggle
