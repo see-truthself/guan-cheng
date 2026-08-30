@@ -141,6 +141,27 @@ const ABILITIES = [
   { name: 'MCP', desc: '插口', active: false, slot: true },
 ];
 
+// ===== 技能 & 工具：键与预置数据 =====
+// （必须声明在 renderAbilitiesSection() 调用之前——其内部会调 loadSkillList/loadToolList）
+const SKILLS_KEY = 'guancheng-skills';
+const TOOLS_KEY = 'guancheng-tools';
+
+// 预置技能（省 token 的 prompt 模板）
+const DEFAULT_SKILLS = [
+  { id: 'summarize', name: '总结', prompt: '请简洁总结以下内容的核心要点，不超过3条：', icon: '📝' },
+  { id: 'translate', name: '翻译', prompt: '将以下内容翻译成{lang}，保持原文风格：', icon: '🌐' },
+  { id: 'review',   name: '审查', prompt: '请从正确性、效率、可读性三个维度审查以下代码：', icon: '🔍' },
+  { id: 'poem',     name: '写诗', prompt: '以「{topic}」为题，用文言风格写一首七绝：', icon: '✒️' },
+  { id: 'explain',  name: '解说',  prompt: '用通俗比喻解释以下概念，面向非专业读者：', icon: '💡' },
+];
+
+// 预置工具（可复用的 function 模板）
+const DEFAULT_TOOLS = [
+  { id: 'web-search', name: '搜索', desc: 'web search', icon: '🔍', api: '/api/search' },
+  { id: 'calculator', name: '计算', desc: 'math eval', icon: '🧮', api: null },
+  { id: 'deep-read', name: '深读', desc: '深度阅读+摘要', icon: '📖', api: '/api/knowledge' },
+];
+
 function renderAbilitiesSection() {
   const el = sidebarBody.querySelector('[data-section-content="abilities"]');
   if (!el) return;
@@ -218,24 +239,6 @@ function renderProjectsSection() {
 renderProjectsSection();
 
 // ===== 技能 & 工具 =====
-const SKILLS_KEY = 'guancheng-skills';
-const TOOLS_KEY = 'guancheng-tools';
-
-// 预置技能（省 token 的 prompt 模板）
-const DEFAULT_SKILLS = [
-  { id: 'summarize', name: '总结', prompt: '请简洁总结以下内容的核心要点，不超过3条：', icon: '📝' },
-  { id: 'translate', name: '翻译', prompt: '将以下内容翻译为{lang}，保持原文风格：', icon: '🌐' },
-  { id: 'review',   name: '审查', prompt: '请从正确性、效率、可读性三个维度审查以下代码：', icon: '🔍' },
-  { id: 'poem',     name: '写诗', prompt: '以「{topic}」为题，用文言风格写一首七绝：', icon: '✒️' },
-  { id: 'explain',  name: '解说', prompt: '用通俗比喻解释以下概念，面向非专业读者：', icon: '💡' },
-];
-
-// 预置工具（可复用的 function 模板）
-const DEFAULT_TOOLS = [
-  { id: 'web-search', name: '搜索', desc: 'web search', icon: '🔍', api: '/api/search' },
-  { id: 'calculator', name: '计算', desc: 'math eval', icon: '🧮', api: null },
-  { id: 'deep-read', name: '深读', desc: '深度阅读+摘要', icon: '📖', api: '/api/knowledge' },
-];
 
 function loadSkillList() {
   try {
