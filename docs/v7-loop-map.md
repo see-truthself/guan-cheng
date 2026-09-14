@@ -216,7 +216,7 @@ B Reflection 定期巡看失败任务，三选一：
 | 地基 | beforeToolCall/transformContext 钩子（`1bd5332`） | ✅ 2026-09-05 |
 | 地基 | 情绪源统一，state 只消费 heart 信号（`a431a61`） | ✅ 2026-09-05 |
 | **V7.1** | lib/attention.js + lib/life-loop.js（心跳1min + 巡检30min占位）+ server.js 挂钟 + chat.js 注入 + task-queue 读写 API + A 种任务规则化出口 | ✅ 2026-09-05（`81d9ba6`） |
-| **V7.1.5** | 总装车间整理：P1 运行遥测（turn-metrics）+ warmUp 门修复（`4f77f7f`）；P2 记忆正确性（L2 全量排序 / mentionCount 解耦 / 停 l3-history 双写 / expiresAt） | 🔧 进行中（2026-09-14 开工，P3 ContextBuilder→P4 TurnService→P5 模式策略随后） |
+| **V7.1.5** | 总装车间整理：P1 运行遥测（turn-metrics）+ warmUp 门修复（`4f77f7f`）；P2 记忆正确性（L2 全量排序 / mentionCount 解耦 / 停 l3-history 双写 / expiresAt）；P3 ContextBuilder 快/深两路 + persona 退回纯人格材料；P4 TurnService 抽取（编排迁 lib/turn-service.js，routes/chat.js 瘦成纯 SSE 适配层） | 🔧 进行中（2026-09-14，余 P5 模式策略） |
 | **V7.2** | lib/work-loop.js：消化器 + 三道防线 + running 复位 + 工具互斥 + A 的种任务出口接线 | ⬜ V7.1.5 完成后 |
 | V7.3 | dream 挂钟（复用 dreaming.dreamIfDue）+ B Reflection 消化失败任务 + 巡检实装 | ⬜ |
 | V7.4 | 目录收拢 runtime/（机械搬家+全壳回归） | ⬜ |

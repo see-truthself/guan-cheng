@@ -195,8 +195,9 @@ v7.1    — Loop B 诞生：life-loop 心跳 1min + attention 持续注意力 + 
 v7.1+   — prompt 分块成本审计（埋点+遥测+prompt:audit）+ few-shot 外置为数据 + sidebar EKG 心跳（2026-09-11，bf32cab）
 巩固     — TaskQueue 容量满时仍可完成/复位，烟测队列改临时文件隔离；聊天节奏异常回退不再二次报错；`npm audit fix` 清除生产依赖告警（Electron 28 升级另立项）（2026-09-13，工作区）
 重建     — .git 损坏（refs + 大部分松散对象被外部清空，原因待查），以工作区实况重建全量快照；损失 08-30 后的提交粒度，文件零丢失；分支已推送 GitHub 容灾（2026-09-14，2d74c46）
-v7.1.5  — 总装车间整理：P1 每轮运行遥测（turn-metrics.jsonl：首字耗时/工具逐次耗时/失败与重试）+ warmUp 门修复（客户端带历史则免注入，终结与 slice(-20) 的重复注入）（2026-09-14）
+v7.1.5  — 总装车间整理：P1 每轮运行遥测（turn-metrics.jsonl：首字耗时/工具逐次耗时/失败与重试）+ warmUp 门修复；P2 记忆正确性四修（L2 全量排序/mentionCount 解耦/停 l3 双写/expiresAt）；P3 ContextBuilder 快/深两路 + persona 退回纯人格材料；P4 TurnService 抽取——编排逻辑迁 lib/turn-service.js（prepare→stream→finalize，emit 回调解耦 HTTP），routes/chat.js 577→54 行纯 SSE 适配层（2026-09-14）
           P2 记忆正确性：L2 召回全量按 importance 降序+新近度决胜（废 slice(-10) 截候选）+ mentionCount 与 prompt 注入解耦（拆自增强回路）+ 停 l3-history 双写（冻结为遗留只读回退）+ L2 expiresAt 过期沉默（2026-09-14）
+          P3 上下文装配：新建 lib/context-builder.js 按 {focus, intent, 历史量} 决定快/深路预算——快路（陪伴闲聊）只带画像（l2Limit=0+l3Limit=0），深路满配检索；persona.js 外移 memory.recall/getWarmUpContext 改为注入、退回纯人格材料；recall 新增 l2Limit 开关（maxChars 只约束 L3，光调它砍不掉 L2）（2026-09-14）
 v7.2    — Loop C 任务消化器 + 三道防线 ← 下一步（V7.1.5 各阶段完成后）
 ```
 

@@ -21,8 +21,10 @@ npm run desktop     # Electron 桌面壳
 | 文件 | 职责 |
 |------|------|
 | `server.js` | 装配层：静态资源 + 挂 4 路由 + MCP 挂载 + Loop B 挂钟 + startServer |
-| `routes/chat.js` | Loop A 主链：耳→心→节奏→神聚→路由→组装→ReAct→落笔→回甘 |
-| `lib/persona.js` | 统一人格/系统提示词构造（server + CLI 共用，唯一人设来源）；`buildPersonaPromptDetailed` 出逐块埋点 |
+| `lib/turn-service.js` | V7.1.5 P4 总装线：prepare（守门/心/节奏/神聚/路由/上下文）→ stream（agent 或直连）→ finalize（postRound 异步）；emit 回调解耦 HTTP |
+| `routes/chat.js` | 纯 HTTP/SSE 适配层：校验请求 → runTurn 事件转 SSE 帧 → 遥测落账 + [DONE]（编排全在 turn-service） |
+| `lib/persona.js` | 统一人格/系统提示词构造（server + CLI 共用，唯一人设来源）；`buildPersonaPromptDetailed` 出逐块埋点；V7.1.5 起记忆由 context-builder 注入，不再自己读记忆 |
+| `lib/context-builder.js` | 上下文预算装配：按 {focus, intent, 历史量} 决定快路（陪伴闲聊只带画像）／深路（满配检索）的召回预算与 warm-up 注入 |
 | `lib/prompt-report.js` | prompt 成本归因报告（离线抽查 + 真实遥测两种来源，只读） |
 | `lib/agent.js` | ReAct 循环核心 + 双钩子（beforeToolCall 守门 / transformContext 门控） |
 | `lib/router.js` | 意图路由：七类规则分类 → 工具白名单（零 token） |

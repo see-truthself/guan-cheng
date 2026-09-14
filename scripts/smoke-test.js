@@ -92,12 +92,12 @@ function testWebChatUsesSafeAgentMode() {
   assert.match(chat, /chatAbort/);
   const callMouth = fs.readFileSync(path.join(root, 'public', 'js', 'call', 'mouth.js'), 'utf8');
   assert.match(callMouth, /useAgent:\s*true/);
-  // 工具白名单/SSE 事件/手足提示已随 server.js 拆分迁到 routes/chat.js
-  const chatRoute = fs.readFileSync(path.join(root, 'routes', 'chat.js'), 'utf8');
-  assert.match(chatRoute, /'knowledge'/);
-  assert.match(chatRoute, /'browser'/);
-  assert.match(chatRoute, /phase: 'start'/);
-  assert.match(chatRoute, /【手足】/);
+  // 工具白名单/SSE 事件/手足提示已随 V7.1.5 P4 迁到 lib/turn-service.js
+  const turnService = fs.readFileSync(path.join(root, 'lib', 'turn-service.js'), 'utf8');
+  assert.match(turnService, /'knowledge'/);
+  assert.match(turnService, /'browser'/);
+  assert.match(turnService, /phase: 'start'/);
+  assert.match(turnService, /【手足】/);
   const html = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
   assert.match(html, /id="chatMode"[^>]*chat-container/);
   assert.doesNotMatch(html, /id="chatMode"[^>]*hidden/);
@@ -169,9 +169,12 @@ function testObsidianSyncIsExplicitAndKeepsL3() {
 }
 
 function testPersonaPromptUnifiedAcrossEntries() {
+  // P4 后 Web 壳的人格构造迁到 turn-service；route 只留适配层，须委托 runTurn
+  const turnService = fs.readFileSync(path.join(root, 'lib', 'turn-service.js'), 'utf8');
   const chatRoute = fs.readFileSync(path.join(root, 'routes', 'chat.js'), 'utf8');
   const cliLoopSource = fs.readFileSync(path.join(root, 'cli', 'soul', 'loop.js'), 'utf8');
-  assert.match(chatRoute, /buildPersonaPrompt/);
+  assert.match(turnService, /buildPersonaPrompt/);
+  assert.match(chatRoute, /runTurn/, 'chat.js 应委托 turn-service 而非自带编排');
   assert.match(cliLoopSource, /buildPersonaPrompt/);
   // CLI 不得再有硬编码的第二套人格
   assert.doesNotMatch(cliLoopSource, /寻找道途/);
@@ -437,7 +440,8 @@ function testIntentRouter() {
 }
 
 function testServerUsesIntentRouter() {
-  const source = fs.readFileSync(path.join(root, 'routes', 'chat.js'), 'utf8');
+  // P4 后意图路由接线迁到 turn-service，route 只留适配层
+  const source = fs.readFileSync(path.join(root, 'lib', 'turn-service.js'), 'utf8');
   const cliSource = fs.readFileSync(path.join(root, 'cli', 'soul', 'loop.js'), 'utf8');
   assert.match(source, /classify\(userText\)/);
   assert.match(source, /allowedToolsFor\(intent\)/);
@@ -615,9 +619,12 @@ function testCallStateTtsNoReferenceError() {
 
 function testServerVoiceModeConstraint() {
   const chatRoute = fs.readFileSync(path.join(root, 'routes', 'chat.js'), 'utf8');
-  assert.match(chatRoute, /mode\s*=\s*'chat'/);            // 解构 mode，不再忽略前端 mode:'call'
-  assert.match(chatRoute, /【语音模式】/);
-  assert.match(chatRoute, /max_tokens:\s*mode === 'call' \? 1200/);
+  assert.match(chatRoute, /mode\s*=\s*'chat'/);            // 适配层解构 mode 并转发
+  assert.match(chatRoute, /runTurn\(\{[^}]*mode/, 'chat.js 应把 mode 转发给 turn-service');
+  // 语音措辞与 max_tokens 分档已随 P4 迁到 turn-service
+  const turnService = fs.readFileSync(path.join(root, 'lib', 'turn-service.js'), 'utf8');
+  assert.match(turnService, /【语音模式】/);
+  assert.match(turnService, /max_tokens:\s*mode === 'call' \? 1200/);
   // stripMarkdownForSpeech 用于 TTS，迁到 routes/voice.js；录音过短拒绝也在那
   const voiceRoute = fs.readFileSync(path.join(root, 'routes', 'voice.js'), 'utf8');
   assert.match(voiceRoute, /stripMarkdownForSpeech\(text\)/);
@@ -715,18 +722,20 @@ function testEyeWiredToCallState() {
 }
 
 function testPostLlmCheckWired() {
-  const chatRoute = fs.readFileSync(path.join(root, 'routes', 'chat.js'), 'utf8');
-  assert.match(chatRoute, /require\('\.\.\/lib\/postLlmCheck\.js'\)/);
-  assert.match(chatRoute, /postLlmCheck\(fullResponse/);
-  assert.match(chatRoute, /selfCorrectionHint/);
-  assert.match(chatRoute, /【自我修正】/);
+  // P4 后质检接线迁到 turn-service（require 路径随之变为 ./ 前缀）
+  const turnService = fs.readFileSync(path.join(root, 'lib', 'turn-service.js'), 'utf8');
+  assert.match(turnService, /require\('\.\/postLlmCheck\.js'\)/);
+  assert.match(turnService, /postLlmCheck\(fullResponse/);
+  assert.match(turnService, /selfCorrectionHint/);
+  assert.match(turnService, /【自我修正】/);
 }
 
 function testBuildSystemPromptParamsAligned() {
-  // buildSystemPrompt 已随 server.js 拆分迁到 routes/chat.js，签名从位置参数改为对象参数。
+  // buildSystemPrompt 已随 server.js 拆分迁出、V7.1.5 P4 再迁 lib/turn-service.js，
+  // 签名从位置参数改为对象参数。
   // 本测试防回归：skillBlock 必须从 opts 解构（对象解构无 ReferenceError 风险），
   // 且调用点必须把 skillBlock 传进去（否则技能树永不注入）。
-  const chatRoute = fs.readFileSync(path.join(root, 'routes', 'chat.js'), 'utf8');
+  const chatRoute = fs.readFileSync(path.join(root, 'lib', 'turn-service.js'), 'utf8');
 
   // 1. 签名是对象参数，且解构含 skillBlock（缺省 ''）
   assert.match(chatRoute, /function buildSystemPrompt\(opts = \{\}\)/);
@@ -743,8 +752,8 @@ function testBuildSystemPromptParamsAligned() {
 
   // 4. 分块埋点必须接在 buildSystemPrompt 里——否则每轮的 prompt 成本无从归因，
   //    "贵在哪"又只能靠猜（这正是加埋点要解决的问题，别让它悄悄断掉）
-  assert.match(chatRoute, /buildPersonaPromptDetailed/, 'chat.js 应走带埋点的构造入口');
-  assert.match(chatRoute, /recordPromptBreakdown/, 'chat.js 未记录 prompt 分块');
+  assert.match(chatRoute, /buildPersonaPromptDetailed/, 'turn-service 应走带埋点的构造入口');
+  assert.match(chatRoute, /recordPromptBreakdown/, 'turn-service 未记录 prompt 分块');
   // 5. prompt 之外的附加块（焦点/语音/工具清单）必须并入同一份埋点，否则总账对不上
   assert.match(chatRoute, /\['focusHint', focusBlock\]/);
   assert.match(chatRoute, /focusBlock, voiceSuffix, handsHint/);
