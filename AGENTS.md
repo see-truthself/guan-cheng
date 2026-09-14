@@ -31,7 +31,7 @@ npm run desktop     # Electron 桌面壳
 | `lib/life-loop.js` | Loop B 心跳：1min 衰减 + 30min 巡检（V7.1） |
 | `lib/task-queue.js` | TaskQueue 读写（append-only，Loop C 口粮槽；队列上限只拦截新任务，不阻断状态迁移） |
 | `lib/rhythm.js` | 节奏决策：say/listen/pause/focus（纯函数） |
-| `lib/token-meter.js` | token 用量估算与记录（data/token-usage.jsonl） |
+| `lib/token-meter.js` | token 用量估算与记录 + 每轮运行遥测（data/token-usage.jsonl / prompt-breakdown.jsonl / turn-metrics.jsonl） |
 | `lib/maintain.js` | 记忆维护：蒸馏/去重/归档/token 周报/体检/反思 |
 | `lib/harness/` | 工具注册表：knowledge / shell / browser |
 | `lib/harness/mcp.js` | MCP 加载器：远程工具包成 mcp__* 注册（意图挂载/超时/封顶） |

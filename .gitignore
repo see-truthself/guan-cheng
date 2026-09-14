@@ -23,6 +23,7 @@ data/l3-history.jsonl
 data/events.jsonl
 data/token-usage.jsonl
 data/prompt-breakdown.jsonl
+data/turn-metrics.jsonl
 data/memory/
 data/sessions/
 data/state.json

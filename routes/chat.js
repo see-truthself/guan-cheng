@@ -263,11 +263,29 @@ router.post('/', async (req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.setHeader('Connection', 'keep-alive');
 
+  // ===== V7.1.5 遥测：每轮运行指标（首字耗时/工具逐次耗时/失败与重试）=====
+  // 首个 SSE 字节即首字——含 silence/pause 等早期反馈，与用户感知一致
+  const t0 = Date.now();
+  let firstByteMs = null;
+  const _rawWrite = res.write.bind(res);
+  res.write = (...args) => {
+    if (firstByteMs === null) firstByteMs = Date.now() - t0;
+    return _rawWrite(...args);
+  };
+  const metrics = { mode, intent: null, focus: null, path: 'unknown', tools: [], llmFailed: false, retries: 0 };
+  const flushMetrics = () => {
+    try {
+      tokenMeter.recordTurnMetrics({ ...metrics, ttftMs: firstByteMs, totalMs: Date.now() - t0 });
+    } catch (e) { /* 观测失败不影响对话 */ }
+  };
+
   const lastUser = [...messages].reverse().find(m => m.role === 'user');
   const userText = lastUser?.content || '';
 
   // 乱码守门
   if (/�/.test(userText)) {
+    metrics.path = 'garbled';
+    flushMetrics();
     sseError(res, '收到乱码，请检查输入编码（需 UTF-8）。');
     return sseDone(res);
   }
@@ -275,6 +293,8 @@ router.post('/', async (req, res) => {
   // Pre-LLM 前置检查
   const check = preLlmCheck(userText);
   if (check.skipLlm) {
+    metrics.path = 'prellm';
+    flushMetrics();
     sseText(res, check.reply);
     return sseDone(res);
   }
@@ -341,12 +361,15 @@ router.post('/', async (req, res) => {
   if (rhythmDecision && rhythmDecision.action === RHYTHM_ACTIONS.LISTEN) {
     // 沉默轮 heart 已 perturb/decay，走不到 postRound，这里补一次持久化
     saveHeartState().catch(e => console.error('心状态保存失败:', e.message));
+    metrics.path = 'silence';
+    flushMetrics();
     sseEvent(res, { type: 'silence', reason: rhythmDecision.reason });
     return sseDone(res);
   }
 
   // 神聚焦点（rhythm 每轮现判；用户手动锁定时 lock 优先——call 界面模式选择器）
   const focus = FOCUS_LOCKS.includes(focusLock) ? focusLock : (rhythmDecision?.focus || '闲聊');
+  metrics.focus = focus;
   const focusSource = FOCUS_LOCKS.includes(focusLock) ? 'lock' : 'auto';
   // 节奏器异常时已明确回退为 null；日志也必须走同一条回退，不能二次抛错。
   const rhythmReason = rhythmDecision?.reason || '-';
@@ -385,6 +408,7 @@ router.post('/', async (req, res) => {
   const rhythmHint = rhythmDecision?.promptHint || '';
 
   const intent = classify(userText);
+  metrics.intent = intent;
   const routerTools = allowedToolsFor(intent);
   // 天气走轻量 browser（wttr.in 缓存秒回）；挂上真浏览器模型会舍近求远，还常被反爬拦
   const mcpTools = /天气|weather/i.test(userText) ? [] : mcp.toolNamesForIntent(intent);
@@ -421,7 +445,9 @@ router.post('/', async (req, res) => {
         emotionBlock, timeBlock, stateBlock, userQuery: userText,
         l4Block, projectBlock, flashBlock, skillBlock, rhythmHint, reviewBlock, mode, focusLock,
         focusBlock, voiceSuffix, handsHint,
-        includeWarmUp: messages.length < 6, // 近期上下文已由 messages.slice(-20) 携带，别再重复注入
+        // warmUp 门（V7.1.5 修复）：仅客户端没带历史（greeting/刷新恢复轮）才注入；
+        // 带历史就靠 messages.slice(-20)，不与 memCtx 的近期对话重复（旧门槛 messages.length<6 实测 100% 误注入）
+        includeWarmUp: messages.length <= 1,
       }) + voiceSuffix + handsHint;
 
       console.log(`[router] ${userText.slice(0, 24)} → ${intent} [${allowedTools.join(', ') || '无工具'}]`);
@@ -468,14 +494,18 @@ router.post('/', async (req, res) => {
         console.error('[chat] agent 本轮回复为兜底文案，跳过回复侧副作用:', agent.lastError.detail);
       }
       llmFailed = !!agent.lastError;
+      metrics.path = 'agent';
+      metrics.tools = agent.turnStats?.tools || [];
+      metrics.retries = agent.turnStats?.retries || 0;
     } else {
       const systemMessage = { role: 'system', content: focusBlock + '\n\n' + buildSystemPrompt({
         emotionBlock, timeBlock, stateBlock, userQuery: userText,
         l4Block, projectBlock, flashBlock, skillBlock, rhythmHint, reviewBlock, mode, focusLock,
         focusBlock, voiceSuffix,
-        includeWarmUp: messages.length < 6,
+        includeWarmUp: messages.length <= 1, // 同 agent 分支的 warmUp 门
       }) + voiceSuffix };
       const chatMessages = [systemMessage, ...messages.slice(-20)];
+      metrics.path = 'direct';
 
       const consumeStream = async () => {
         const stream = await client.chat.completions.create({
@@ -504,6 +534,7 @@ router.post('/', async (req, res) => {
         // 一个字都没外发时重试对用户无感；已有内容外发则重试会重复前半句
         if (fullResponse || sentenceBuffer) throw firstErr;
         console.error('[chat] LLM 流失败（无内容产出，重试一次）:', describeLlmError(firstErr));
+        metrics.retries++;
         await new Promise(r => setTimeout(r, 500));
         await consumeStream();
       }
@@ -512,6 +543,9 @@ router.post('/', async (req, res) => {
     if (sentenceBuffer.trim()) sseText(res, sentenceBuffer);
   } catch (err) {
     console.error('Chat error:', describeLlmError(err));
+    if (metrics.path === 'unknown') metrics.path = 'error';
+    metrics.llmFailed = true;
+    flushMetrics();
     sseError(res, '墨迹暂时散了，稍后再试。');
     sseDone(res);
     return;
@@ -521,6 +555,8 @@ router.post('/', async (req, res) => {
     console.error('postRound 失败:', e.message);
   });
 
+  metrics.llmFailed = llmFailed;
+  flushMetrics();
   sseDone(res);
 });
 
