@@ -37,8 +37,16 @@
   <div class="call-subtitle" id="callSubtitle"></div>
 
   <div class="call-controls">
-    <button class="call-btn" id="toChatBtn" title="文字模式">文字</button>
+    <button class="call-btn" id="toChatBtn" title="工作台">工作台</button>
     <button class="call-btn hangup-btn" id="hangupBtn" title="接听">&#9743;</button>
+  </div>
+
+  <div class="mode-dock" id="modeDock">
+    <button class="mode-dock-btn active" data-focus="">自动</button>
+    <button class="mode-dock-btn" data-focus="陪伴">陪伴</button>
+    <button class="mode-dock-btn" data-focus="口语">口语</button>
+    <button class="mode-dock-btn" data-focus="写作">写作</button>
+    <button class="mode-dock-btn" data-focus="分析">分析</button>
   </div>
 </div>
 
@@ -134,12 +142,15 @@
       <button type="button" class="chat-tool-btn" id="toolMcp" title="MCP"><span class="ct-icon">⚡</span><span class="ct-label">MCP</span><span class="tool-toggle" id="mcpToggle"></span></button>
       <button type="button" class="chat-tool-btn" id="toolHistory" title="对话记录"><span class="ct-icon">☰</span><span class="ct-label">记录</span></button>
     </div>
-  <!-- 历史面板浮层 -->
+  <!-- 历史面板（对话记录查看器） -->
   <div class="history-panel hidden" id="historyPanel">
     <div class="history-panel-header">
       <div class="history-tabs">
         <button type="button" class="history-tab active" data-histab="text">文字</button>
         <button type="button" class="history-tab" data-histab="call">面对面</button>
+      </div>
+      <div class="history-search-wrap">
+        <input type="text" class="history-search" id="historySearch" placeholder="检索对话…">
       </div>
       <button type="button" id="historyPanelClose">✕</button>
     </div>

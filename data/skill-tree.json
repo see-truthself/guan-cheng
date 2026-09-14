@@ -22,8 +22,8 @@
         "knowledge"
       ],
       "proficiency": 4,
-      "useCount": 2,
-      "lastUsedAt": 1787900622668
+      "useCount": 4,
+      "lastUsedAt": 1788531367189
     },
     {
       "id": "writing",
@@ -44,8 +44,8 @@
         "knowledge"
       ],
       "proficiency": 4,
-      "useCount": 0,
-      "lastUsedAt": null
+      "useCount": 2,
+      "lastUsedAt": 1788508628952
     },
     {
       "id": "analysis",
@@ -86,8 +86,8 @@
       ],
       "tools": [],
       "proficiency": 5,
-      "useCount": 0,
-      "lastUsedAt": null
+      "useCount": 5,
+      "lastUsedAt": 1788961454470
     },
     {
       "id": "search",
@@ -108,9 +108,9 @@
         "browser",
         "knowledge"
       ],
-      "proficiency": 4,
-      "useCount": 0,
-      "lastUsedAt": null
+      "proficiency": 5,
+      "useCount": 26,
+      "lastUsedAt": 1788859452239
     },
     {
       "id": "teaching",
@@ -131,8 +131,8 @@
         "browser"
       ],
       "proficiency": 3,
-      "useCount": 1,
-      "lastUsedAt": 1787916053168
+      "useCount": 3,
+      "lastUsedAt": 1788529661229
     }
   ]
 }

@@ -32,7 +32,7 @@ npm.cmd run desktop # Electron 桌面壳
 三个壳（共用同一内核）：
   Web      public/index.html（宣纸水墨 UI）
              ├─ 聊天模式（默认）：textarea -> /api/chat SSE，支持停笔/工具过程可视化
-             ├─ 通话模式：MediaRecorder -> /api/asr -> /api/chat SSE -> TTS queue
+             ├─ 通话模式：MediaRecorder -> /api/voice/asr -> /api/chat SSE -> TTS queue
              └─ 墨迹 Canvas：随状态变化
   CLI      cli/cli.js -> cli/soul/loop.js（ESM 适配器，委托内核）
   Desktop  desktop/main.js（Electron，加载本地服务）
@@ -67,7 +67,7 @@ npm.cmd run desktop # Electron 桌面壳
 server.js（873 行）
   ├─ StepFun 云端 LLM
   ├─ /api/chat，SSE 流式对话（Agent 模式，Web 壳挂 knowledge + browser）
-  ├─ /api/asr，StepFun 语音识别（前端 base64 JSON 传输）
+  ├─ /api/voice/asr，StepFun 语音识别（前端 base64 JSON 传输）
   ├─ /api/dashscope-tts，DashScope CosyVoice（透传 heart 的 rate/volume）
   ├─ /api/rhythm，对话节奏判断（沉默时「该不该接话」的 LLM 轻量兜底）
   ├─ /api/heart，心状态；/api/time，时段；/api/confidant，档案；/api/history，历史
@@ -107,7 +107,7 @@ server.js（873 行）
 
 **记忆维护**：`npm run maintain`（幂等，支持 `--dry-run`）——distill 会话蒸馏（信号词规则，零 token 成本）、dedupe L2 去重（先自动回填旧条目 fingerprint，无指纹条目绝不参与去重）、archive events 按月归档、reflect 反思笔记写入 Obsidian（L4 回流）、report token 周报、health 体检。定时任务直接调 `all`。
 
-**ASR**：前端 MediaRecorder 录音（webm/opus）→ base64 → POST /api/asr → StepFun stepaudio-2.5-asr-stream → 返回文字。替代浏览器 Web Speech API。根因备忘见 [docs/ops-notes.md](docs/ops-notes.md)。
+**ASR**：前端 MediaRecorder 录音（webm/opus）→ base64 → POST /api/voice/asr → StepFun stepaudio-2.5-asr → 返回文字。替代浏览器 Web Speech API。根因备忘见 [docs/ops-notes.md](docs/ops-notes.md)。
 
 **TTS**：DashScope CosyVoice 声音复刻（阿里云百炼）。按句切分，完整句子立即排队播放，`done` 标志防双重触发。
 

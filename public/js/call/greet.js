@@ -89,7 +89,7 @@ async function doProactiveGreeting() {
     greetingInProgress = true;
     const msg = getProactiveMessage({ ...timeCtx, reunionMinutes });
 
-    messages.push({ role: 'assistant', content: msg });
+    messages.push({ role: 'assistant', content: msg, _callMode: currentMode === 'call' });
     saveMessages();
 
     if (currentMode === 'call') {
@@ -119,7 +119,7 @@ async function doProactiveGreeting() {
     greetingInProgress = true;
     const msg = getProactiveMessage(timeCtx);
 
-    messages.push({ role: 'assistant', content: msg });
+    messages.push({ role: 'assistant', content: msg, _callMode: currentMode === 'call' });
     saveMessages();
 
     if (currentMode === 'call') {
@@ -166,7 +166,7 @@ async function playCameraGreeting() {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], mode: 'call', skipL3: true })
+      body: JSON.stringify({ messages: [{ role: 'user', content: prompt }], mode: 'call', skipL3: true, focusLock: getCurrentFocusLock() || undefined })
     });
 
     if (!res.ok) return;

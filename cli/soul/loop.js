@@ -35,6 +35,8 @@ export class Soul {
       dataDir: this.dataDir,
       buildSystem: (userText) => this.buildSystemPrompt(userText),
     });
+    // 注意：MCP 挂载不放构造器——fire-and-forget 会 spawn 子进程占住事件循环，
+    // 烟测拉 Soul 时进程永不退出（实测踩坑）。入口 cli.js 显式调用 mcp.loadMcpTools()。
   }
 
   loadHistory() {
@@ -57,11 +59,21 @@ export class Soul {
 
   buildSystemPrompt(userText = '') {
     // 与 server.js 共用同一个人格构造：同一观澄，灵魂一致
+    // skill 树方法论注入与 Web 对齐（matchSkill 命中即教法）
+    let skillBlock = '';
+    try {
+      const skillTree = require_('../../lib/skill-tree.js');
+      const m = skillTree.matchSkill(this.dataDir, userText);
+      if (m) {
+        skillTree.recordUse(this.dataDir, m.skill.id);
+        skillBlock = '\n\n' + (m.skill.prompt || m.skill.method || '');
+      }
+    } catch { /* skill 树缺席不影响对话 */ }
     return buildPersonaPrompt({
       projectRoot: PROJECT_ROOT,
       dataDir: this.dataDir,
       userQuery: userText,
-    });
+    }) + skillBlock;
   }
 
   /**
@@ -83,8 +95,14 @@ export class Soul {
     this.messages.push({ role: 'user', content: userInput });
 
     // 意图路由：按本轮输入动态挂载工具白名单（终端壳可以全量）
+    // MCP 与 Web 对齐：按意图挂载（playwright 走 query/execute）
     const intent = classify(userInput);
-    this.agent.allowedTools = allowedToolsFor(intent);
+    let mcpNames = [];
+    try {
+      const mcp = require_('../../lib/harness/mcp.js');
+      mcpNames = mcp.toolNamesForIntent(intent);
+    } catch { /* MCP 未装不影响基础工具 */ }
+    this.agent.allowedTools = [...new Set([...allowedToolsFor(intent), ...mcpNames])];
     console.log(`[router] ${String(userInput).slice(0, 24)} → ${intent} [${this.agent.allowedTools.join(', ') || '无工具'}]`);
 
     // 委托给 Agent 循环

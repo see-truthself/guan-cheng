@@ -8,7 +8,11 @@
     "dev": "node server.js",
     "smoke": "node scripts/smoke-test.js",
     "maintain": "node scripts/maintain.js",
-    "desktop": "electron .",
+    "prompt:audit": "node scripts/prompt-audit.js",
+    "prompt:live": "node scripts/prompt-audit.js --live",
+    "desktop": "node scripts/launch-desktop.js",
+    "diag:asr": "node scripts/test-asr-e2e.js",
+    "diag:asr-routes": "node scripts/asr-debug-test.js",
     "dist": "electron-builder --win nsis"
   },
   "keywords": [
@@ -21,17 +25,16 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@playwright/mcp": "^0.0.80",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "file-type": "^22.0.1",
-    "form-data": "^4.0.6",
-    "openai": "^6.37.0",
-    "ws": "^8.20.0"
+    "openai": "^6.37.0"
   },
   "devDependencies": {
     "electron": "^28.3.3",
-    "electron-builder": "^26.0.12",
-    "prettier": "^3.8.3"
+    "electron-builder": "^26.0.12"
   },
   "build": {
     "appId": "com.guancheng.desktop",

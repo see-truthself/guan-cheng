@@ -15,15 +15,17 @@ const CURRENT_SESSION_KEY = 'guancheng-current-session';
 
 // ===== 会话 CRUD =====
 
-function listSessions() {
+function listSessions(mode) {
   try {
-    return JSON.parse(localStorage.getItem(SESSIONS_KEY) || '[]');
+    const list = JSON.parse(localStorage.getItem(SESSIONS_KEY) || '[]');
+    if (mode) return list.filter(s => s.mode === mode);
+    return list;
   } catch (e) { return []; }
 }
 
 function saveSessionsList(list) {
   try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(list)); } catch (e) {}
-  syncPut('sessions-list', list);
+  try { syncPut('sessions-list', list); } catch (e) { console.warn('[sessions] 服务端同步失败（已脱网降级）:', e.message); }
 }
 
 function getSessionMessages(id) {
@@ -43,12 +45,14 @@ function getCurrentSessionId() {
 
 function setCurrentSessionId(id) {
   localStorage.setItem(CURRENT_SESSION_KEY, id);
+  // 同步到服务端，确保 reload 时 adoptSnapshot 拿到的是今天的会话
+  try { syncPut('current-session', id); } catch (e) { /* 静默降级 */ }
 }
 
 /** 创建新会话，返回 id */
-function createSession() {
+function createSession(mode = 'chat') {
   const id = 's-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
-  const session = { id, title: '新对话', createdAt: Date.now(), messageCount: 0 };
+  const session = { id, title: '新对话', createdAt: Date.now(), messageCount: 0, mode };
   const list = listSessions();
   list.unshift(session);
   saveSessionsList(list);
@@ -78,14 +82,28 @@ function switchSession(id) {
   return getSessionMessages(id);
 }
 
-/** 删除会话 */
-function deleteSession(id) {
+/** 删除会话（异步，等后端确认后再更新前端） */
+async function deleteSession(id) {
   let list = listSessions();
   list = list.filter(x => x.id !== id);
   saveSessionsList(list);
   try { localStorage.removeItem(SESSION_PREFIX + id); } catch (e) {}
-  if (SAFE_ID_RE.test(id)) syncDelete('session/' + id);
-  // 如果删的是当前会话，切到第一个或新建
+
+  // 等后端确认删除成功，失败则回滚前端状态
+  if (SAFE_ID_RE.test(id)) {
+    try {
+      await syncDelete('session/' + id);
+    } catch (e) {
+      // 后端删除失败，回滚
+      list = listSessions();
+      list.unshift({ id, title: '新对话', createdAt: Date.now(), messageCount: 0 });
+      saveSessionsList(list);
+      saveSessionMessages(id, []);
+      alert('删除失败，请检查网络后重试');
+      return null;
+    }
+  }
+
   if (getCurrentSessionId() === id) {
     if (list.length > 0) {
       return switchSession(list[0].id);
@@ -98,9 +116,9 @@ function deleteSession(id) {
 }
 
 /** 初始化：确保至少有一个会话，且是今天的 */
-function ensureSession() {
+function ensureSession(mode = 'chat') {
   const currentId = getCurrentSessionId();
-  const list = listSessions();
+  const list = listSessions(mode);
 
   // 如果当前会话存在且是今天创建的 → 复用
   if (currentId) {
@@ -115,7 +133,7 @@ function ensureSession() {
   }
 
   // 今天的会话不存在 → 创建新的（昨天的自动留在历史里）
-  return createSession();
+  return createSession(mode);
 }
 
 /** 判断时间戳是否是今天 */
@@ -144,9 +162,9 @@ let _lastDay = new Date().toDateString();
 setInterval(() => {
   const today = new Date().toDateString();
   if (today !== _lastDay) {
-    _lastDay = today;
     // 正在生成时不打断，等下一轮空闲再归档
     if (typeof isGenerating !== 'undefined' && isGenerating) return;
+    _lastDay = today;
     console.log('📅 跨午夜，自动创建新会话');
     createSession();
     if (typeof messages !== 'undefined') messages.length = 0;
@@ -155,8 +173,8 @@ setInterval(() => {
 }, 60000);
 
 /** 按天分组：{ label, sessions[] } */
-function groupSessionsByDay() {
-  const list = listSessions();
+function groupSessionsByDay(mode) {
+  const list = listSessions(mode);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const yesterday = today - 86400000;
@@ -212,24 +230,27 @@ function getCallHistory() {
   } catch (e) { return []; }
 }
 
-/** 归档当日通话到历史（通话结束或日期变更时调用） */
+/** 归档通话到历史（用实际消息日期，跨天不会续到错误日期） */
 function archiveCallToday() {
   const todayMsgs = getCallTodayMessages();
   if (todayMsgs.length === 0) return;
 
-  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
-  const history = getCallHistory();
+  // 用最后一条消息的时间戳决定归档日期（跨天通话归档到实际日期）
+  const lastTs = todayMsgs[todayMsgs.length - 1]?.timestamp
+    || todayMsgs[todayMsgs.length - 1]?._ts
+    || Date.now();
+  const callDate = new Date(lastTs);
+  const archiveDate = `${callDate.getFullYear()}-${String(callDate.getMonth()+1).padStart(2,'0')}-${String(callDate.getDate()).padStart(2,'0')}`;
 
-  // 合并到同日记录
-  const existing = history.find(h => h.date === today);
+  const history = getCallHistory();
+  const existing = history.find(h => h.date === archiveDate);
   if (existing) {
     existing.messages.push(...todayMsgs);
   } else {
-    history.unshift({ date: today, messages: todayMsgs });
+    history.unshift({ date: archiveDate, messages: todayMsgs });
   }
 
   try { localStorage.setItem(CALL_HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
-  // 清空当日暂存
   try { localStorage.removeItem(CALL_TODAY_KEY); } catch (e) {}
   syncPut('call-history', history);
   syncDelete('call-today');
@@ -295,13 +316,16 @@ function getCallDayMessages(date) {
   return msgs;
 }
 
-/** 删除某日面对面记录（当日同时清掉未归档实时消息） */
+/** 删除某日面对面记录（当日同时清掉未归档实时消息）。
+ *  必须同步服务端真相源——否则下次刷新 adoptSnapshot 会把删掉的日期原样搬回来（复活） */
 function deleteCallDay(date) {
   if (date === callDayKeyNow()) {
     try { localStorage.removeItem(CALL_TODAY_KEY); } catch (e) {}
+    syncDelete('call-today');
   }
   const history = getCallHistory().filter(h => h.date !== date);
   try { localStorage.setItem(CALL_HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
+  syncPut('call-history', history);
 }
 
 /** 面对面检索文字对话（只读，不写入） */
@@ -349,12 +373,16 @@ function syncPut(path, data) {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
-  }).catch(() => {}); // 服务端不可达时 localStorage 兜底，不阻塞 UI
+  }).catch(e => console.error('[ui-store] 写入失败:', path, e.message));
 }
 
 function syncDelete(path) {
-  if (!uiStoreReady) return;
-  fetch(`${UI_API}/${path}`, { method: 'DELETE' }).catch(() => {});
+  if (!uiStoreReady) return Promise.resolve();
+  return fetch(`${UI_API}/${path}`, { method: 'DELETE' })
+    .then(res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    })
+    .catch(e => console.error('[ui-store] 删除失败:', path, e.message));
 }
 
 /** 把服务端快照写进 localStorage 缓存 */
@@ -362,9 +390,23 @@ function adoptSnapshot(snap) {
   try {
     if (Array.isArray(snap.sessionsList)) {
       localStorage.setItem(SESSIONS_KEY, JSON.stringify(snap.sessionsList));
+      // 缓存对齐真相源：列表外的孤儿会话键清掉，防本地脏数据活过 adopt
+      // （如服务端已删除的污染会话，本地消息缓存不清会继续被渲染）
+      const alive = new Set(snap.sessionsList.map(x => x.id));
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith(SESSION_PREFIX) && !alive.has(k.slice(SESSION_PREFIX.length))) {
+          localStorage.removeItem(k);
+        }
+      }
     }
+    // 服务端 currentSessionId 只在会话仍然存在且是今天的才覆盖本地
+    // （防止昨天创建的 ID 在跨天后把今天的新会话覆盖回去）
     if (snap.currentSessionId && SAFE_ID_RE.test(snap.currentSessionId)) {
-      localStorage.setItem(CURRENT_SESSION_KEY, snap.currentSessionId);
+      const serverCurrent = (snap.sessionsList || []).find(x => x.id === snap.currentSessionId);
+      if (serverCurrent && isToday(serverCurrent.createdAt)) {
+        localStorage.setItem(CURRENT_SESSION_KEY, snap.currentSessionId);
+      }
+      // 否则：保留本地 currentSessionId（今天是新会话）
     }
     for (const [id, msgs] of Object.entries(snap.sessions || {})) {
       if (SAFE_ID_RE.test(id) && Array.isArray(msgs)) {
@@ -385,7 +427,8 @@ function refreshFromStore() {
   try {
     const id = getCurrentSessionId();
     if (id && typeof messages !== 'undefined') {
-      const fresh = getSessionMessages(id);
+      // 按流过滤后再比对/回灌——否则旧脏数据会让刷新把工作台「回滚」成污染快照
+      const fresh = getSessionMessages(id).filter(m => !m._callMode);
       const same = fresh.length === messages.length
         && fresh.every((m, i) => m && messages[i] && m.content === messages[i].content);
       if (!same) {

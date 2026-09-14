@@ -38,7 +38,7 @@
 ```
 
 **范式选择**：AgentGPT / AutoGPT 的单智能体自主循环。不是多智能体协作，不是角色扮演式对话。
-**当前阶段**：CLI 版已通，终端生命体 UI 已搭，下一步完善 Loop + MCP。
+**当前阶段**：三 Loop 中 A（对话）/ B（心跳）已通（V7.1），C（任务消化）待建（V7.2）；Web / CLI / Electron 三壳可用。
 
 ---
 
@@ -188,7 +188,13 @@ v6.1    — Phase 0 止血：persona 统一、运行时数据移出 git、文档
 v6.2    — Phase 1 内核：函数调用 + token 观测 + 意图路由 + maintain 维护脚本 + 反思笔记（2026-08-16）
 v6.3    — 器官层：心/时间感/眼/节奏/质检纯逻辑拆分 + 单测（2026-08-17~08-27）
 v6.4    — 生命层：日节律/项目状态/技能树/闪念 + 收口双脑 + call/ 拆分（2026-08-28）
-v7.0    — 生命管线：心静→魂定→神聚→思考→思想→手（2026-Q4 规划中）← 下一主版本
+v7.0    — 三 Loop 地基：beforeToolCall/transformContext 双钩子 + 情绪源统一 state 只读 heart（2026-09-05）
+          （原「生命管线：心静→魂定→神聚」规划已被三 Loop 架构取代，见下文注记）
+v7.1    — Loop B 诞生：life-loop 心跳 1min + attention 持续注意力 + TaskQueue 雏形（2026-09-05，81d9ba6）
+打磨     — VAD 收音 / 三端工具互通 / per-day 会话 + focusLock / 通话 UI 系列 / 仓库卫生（2026-09-06~09-11）
+v7.1+   — prompt 分块成本审计（埋点+遥测+prompt:audit）+ few-shot 外置为数据 + sidebar EKG 心跳（2026-09-11，bf32cab）
+巩固     — TaskQueue 容量满时仍可完成/复位，烟测队列改临时文件隔离；聊天节奏异常回退不再二次报错；`npm audit fix` 清除生产依赖告警（Electron 28 升级另立项）（2026-09-13，工作区）
+v7.2    — Loop C 任务消化器 + 三道防线 ← 下一步
 ```
 
 ---
@@ -212,6 +218,7 @@ v7.0    — 生命管线：心静→魂定→神聚→思考→思想→手（20
 15. **器官层（v6.3）** — 心/时间感/眼/节奏/质检拆成纯逻辑模块（lib/ + public/js/），零浏览器依赖、可单测；「编排器决定、系统执行」参照 Ackem
 16. **收口双脑（v6.4）** — 情绪以 /api/heart 为唯一来源，前端删 localStorage mood + getTimeContext；TTS 语速/音量由 heart.ttsParams() 透传，情绪真正影响声音
 17. **拆上帝文件（v6.4）** — call-state.js（1500 行）拆成 call/ 下 6 个器官文件（state/sense/greet/machine/ear/mouth），靠 var 挂 window + script 顺序通信
+18. **记录即接口（2026-09-12）** — 每次更新双账同步：代码账进 git（原子提交过烟测），状态账进 PROGRESS.md / docs/v7-loop-map.md / AGENTS.md。过时文档会主动误导协作者（workbuddy 事件为证），谁改谁记（协作铁律 5，pre-commit 软提醒）
 
 ---
 
@@ -236,6 +243,22 @@ v7.0    — 生命管线：心静→魂定→神聚→思考→思想→手（20
 - [ ] Electron 工作台升级（托盘 / 全局唤醒 / 通知）
 - [ ] 平台化：orchestrator + 并列 agent + 子 agent 委托协议
 
+### 工程待办（2026-09-11 体检登记）
+
+- [x] 面对面/工作台对话串台修复（2026-09-12）：saveMessages 按 _callMode 分流（通话→call-today 实时写，工作台→文字会话），通话搭话补标记，挂断清内存残留并去掉重复归档，工作台渲染/发送/服务端回灌三处过滤历史脏数据
+- [x] 面对面记录删除同步修复（2026-09-13）：deleteCallDay 补服务端同步（call-history 回写 + 当日 call-today 删除），修复「删除后刷新复活」；已知边界：UI 删除 ≠ 观澄记忆删除（events.jsonl 另账），「遗忘能力」待设计
+- [x] 队列满载死锁与节奏异常回退（2026-09-13）：容量上限只拦截 `addTask`，状态迁移/启动复位照常追加；`chat` 的节奏判定异常回退为闲聊时日志不再解引用空值；TaskQueue 烟测改用临时文件
+- [x] 非破坏性依赖安全修复（2026-09-13）：`npm audit fix` 更新 lockfile/已安装依赖，清除生产路径的 `fast-uri`、`qs` 告警；Electron 28 的两项高危需升级至 Electron 44，另列兼容性专项，不使用 `--force`
+
+- [ ] **V7.2（下一期正事）**：lib/work-loop.js 任务消化器 + 三道防线（3 次重试上限 / 日 LLM 限额 / 队列深度 100）+ running 复位 + 工具互斥 + A 种任务出口接线——Loop C 从雏形变活
+- [ ] prompt 瘦身：离线抽查已出账（memCtx 28.5% / warmUp 26.9% / 人设核心 l0-l6 合计约 31%，均值约 2000 tok/轮，合计约 3000 字符）；待 `prompt:live` 积累真实轮次后按归因动刀
+- [ ] 烟测只读隔离：attention-state.json 的模块级写死路径改为支持 dataDir 注入，烟测不再碰真实 data/（attention 断言中途失败会留脏值；TaskQueue 已于 2026-09-13 改为临时文件）
+- [x] 文档对账（2026-09-12 完成）：三份 v7 文档合一进 docs/v7-loop-map.md（另两份 git rm，历史可溯）；本文件复活；architecture-map §六 对账
+
+### 外部协作记录
+- 2026-09-11 workbuddy 仓库卫生：18.2MB 垃圾移入 `archive/2026-09-11-cleanup/`（单份磁盘副本，已库外备份 `~/Documents/guancheng-archive-backup-2026-09-12.tar.gz`）；4 份旧规划文档进 `docs/archive/`
+- 2026-09-12 workbuddy 定位体检提案裁定：**采纳**「三 v7 文档合一」「主线 Loop C」；**抛弃**「v7 只做 Phase 0」（所指六层管线已被三 Loop 架构取代，信号协议已在 V7.0 落地）；「平台化封存」本就是现状。教训：过时文档会主动误导协作者——文档即接口。
+
 ### 设计待办
 - [ ] 提供高质量精灵 PNG（64×64，8色调色板）
 - [ ] 状态动画帧（idle/thinking/tool/success/error 各 32×32）
@@ -244,6 +267,9 @@ v7.0    — 生命管线：心静→魂定→神聚→思考→思想→手（20
 ---
 
 ## v7.0 生命管线：心静 → 魂定 → 神聚 → 思考 → 思想 → 手
+
+> ⚠️ **本规划已被三 Loop 架构取代（2026-09-05），留作决策史，不再按此施工。**
+> 其中值钱的部分已落地：信号协议实化为 V7.0 双钩子（beforeToolCall/transformContext）+ 情绪源统一；「神聚」的持续对象实化为 V7.1 attention.js。现行路线见 [docs/v7-loop-map.md](docs/v7-loop-map.md)。
 
 > 观澄不是状态机——不是 dispatch(event) 查表跳状态。
 > 观澄是一条命：心先静，魂才定，神才聚，想才深，想透了手自然伸出来。
@@ -333,6 +359,6 @@ persona.build()   ─┘
 
 ---
 
-> 最后更新：2026-08-30
-> 状态：v6.4 生命层（Step 1/4/5 完成，Step 2/3 待定）+ v7.0 生命管线规划
+> 最后更新：2026-09-13
+> 状态：v7.1 已落地并完成一轮队列/回退路径巩固；prompt 成本审计就位（bf32cab）；下一步先补运行时回归与数据隔离，再开 V7.2 Loop C 消化器
 > 维护者：观澄 + Claude

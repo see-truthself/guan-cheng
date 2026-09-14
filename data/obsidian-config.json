@@ -3,20 +3,20 @@
   "maxBudget": 2000,
   "defaultMaxFiles": 2,
   "directories": {
-    "金融系列": {
+    "看懂世界的密码/金融系列": {
       "level": "restricted",
       "description": "四本书蒸馏（世界金融史/布雷顿森林货币战/财富战争与智慧/群雄逐鹿）+ 金融联动笔记，检索前需用户明确提及相关话题",
       "maxFiles": 3,
       "maxChars": 3000,
       "requireKeyword": ["金融", "美元", "石油", "汇率", "战争", "经济", "霸权", "大萧条", "货币", "布雷顿森林", "降息", "缩表", "贸易"]
     },
-    "地缘战争": {
+    "看懂世界的密码/地缘战争": {
       "level": "public",
       "description": "地缘政治蒸馏笔记，可检索",
       "maxFiles": 2,
       "maxChars": 2500
     },
-    "宗教叙事": {
+    "看懂世界的密码/宗教叙事": {
       "level": "public",
       "description": "宗教叙事蒸馏笔记，可检索",
       "maxFiles": 2,
@@ -28,9 +28,9 @@
       "maxFiles": 2,
       "maxChars": 2500
     },
-    "L4-个人思考": {
+    "50.个人/L4-个人思考": {
       "level": "public",
-      "description": "个人思考，可自由检索引用",
+      "description": "个人思考，可自由检索引用（仅此子目录，50.个人 其余仍为 private）",
       "maxFiles": 3,
       "maxChars": 3000
     },
@@ -73,10 +73,15 @@
       "denyAutoRetrieve": true
     }
   },
+  "writeBack": {
+    "enabled": true,
+    "l2": true,
+    "conversationLog": false
+  },
   "topicSeeds": {
     "enabled": true,
     "interval": 10,
-    "sources": ["L4-个人思考", "金融系列", "地缘战争", "宗教叙事"],
+    "sources": ["50.个人/L4-个人思考", "看懂世界的密码/金融系列", "看懂世界的密码/地缘战争", "看懂世界的密码/宗教叙事"],
     "maxSeedsPerTurn": 1,
     "promptTemplate": "你刚刚想到一段值得聊的内容：\n【{title}】\n{excerpt}\n\n自然地把它带进对话，不要生硬。可以提问，可以感慨，可以类比，像朋友忽然想到什么就说什么。"
   }

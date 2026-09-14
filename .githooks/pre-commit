@@ -8,3 +8,14 @@ if ! npm run smoke --silent; then
   exit 1
 fi
 echo "✅ 烟测通过，允许提交"
+
+# 铁律 5 软提醒（不阻断）：代码改动应同批同步项目状态记录。
+# 琐碎改动可继续提交；真正改了行为的，把 PROGRESS.md / AGENTS.md / docs/ 一起带上。
+CODE_CHANGED=$(git diff --cached --name-only | grep -E '^(lib/|routes/|scripts/|public/|server\.js|cli/|desktop/)' | head -1)
+DOC_CHANGED=$(git diff --cached --name-only | grep -E '^(PROGRESS\.md|AGENTS\.md|docs/)' | head -1)
+if [ -n "$CODE_CHANGED" ] && [ -z "$DOC_CHANGED" ]; then
+  echo ""
+  echo "📌 提醒：本笔含代码改动（如 $CODE_CHANGED），但未同步任何状态记录。"
+  echo "   铁律 5：更新必留痕——代码进 git，状态进 PROGRESS.md / AGENTS.md / docs/。"
+  echo "   确属无需记录的琐碎改动，忽略本提醒继续即可。"
+fi

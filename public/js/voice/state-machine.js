@@ -97,6 +97,11 @@
       state: STATES.PROCESSING,
       effects: [EFFECTS.STOP_RECORDING, EFFECTS.SEND_ASR],
     },
+    // 防御：已在 PROCESSING 时再次收到 RECORDING_FINISHED（mediaRecorder.onstop 双重触发），忽略
+    [`${STATES.PROCESSING}:${EVENTS.RECORDING_FINISHED}`]: {
+      state: STATES.PROCESSING,
+      effects: [EFFECTS.IGNORE],
+    },
 
     // --- ASR 结果 ---
     [`${STATES.PROCESSING}:${EVENTS.ASR_SUCCEEDED}`]: {

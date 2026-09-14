@@ -101,7 +101,7 @@ async function playGreeting(callback) {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: [{ role: 'user', content: greetingPrompt }], mode: 'call', skipL3: true })
+      body: JSON.stringify({ messages: [{ role: 'user', content: greetingPrompt }], mode: 'call', skipL3: true, focusLock: getCurrentFocusLock() || undefined })
     });
     if (!res.ok) throw new Error('Greeting failed');
 
@@ -210,14 +210,13 @@ function hangup() {
   hangupBtn.title = '接听';
   callSubtitle.innerHTML = '';
 
-  // 归档面对面消息到历史（隔离存储）
+  // 归档面对面消息到历史（saveMessages 已按轮实时写入 call-today，这里只负责归档）
   if (typeof archiveCallToday === 'function') {
-    const callMsgs = typeof getCallTodayMessages === 'function' ? getCallTodayMessages() : [];
-    const callOnlyMsgs = messages.filter(m => m._callMode);
-    if (callOnlyMsgs.length > 0) {
-      saveCallTodayMessages([...callMsgs, ...callOnlyMsgs]);
-      archiveCallToday();
-    }
+    archiveCallToday();
+  }
+  // 把面对面消息从共享内存清出去——工作台的世界里没有通话（修复串台残留）
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]._callMode) messages.splice(i, 1);
   }
 }
 

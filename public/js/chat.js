@@ -40,7 +40,8 @@ function setGenerating(on) {
 // ===== 回显已由 call/state.js 加载的历史 =====
 function renderPersistedMessages() {
   try {
-    messages.forEach(m => {
+    // 面对面消息不属于工作台（含历史脏数据兼容）：渲染层按流过滤
+    messages.filter(m => !m._callMode).forEach(m => {
       if (m.role === 'user') addChatBubble('user', m.content);
       else if (m.role === 'assistant') addChatBubble('assistant', m.content);
     });
@@ -218,7 +219,9 @@ function upsertToolTrace(trace, name, phase) {
 }
 
 // ===== 搜索环境 / 知识库检索（工具栏触发，独立于 LLM 对话链路）=====
-const SEARCH_ENGINE_LABELS = { google: 'Google', bing: 'Bing', baidu: '百度', deep: 'Deep Search', exa: 'Exa' };
+const SEARCH_ENGINE_LABELS = { google: 'Google', baidu: '百度', deep: 'Deep Search', exa: 'Exa', firecrawl: 'Firecrawl' };
+// 实际服务的 provider（降级链命中谁就标谁，不再冒点选引擎的名）
+const SERVED_BY_LABELS = { tavily: 'Tavily', firecrawl: 'Firecrawl', qianfan: '千帆', searxng: 'SearXNG', duckduckgo: 'DuckDuckGo', exa: 'Exa' };
 const MSG_PLACEHOLDER_DEFAULT = '想说点什么…查天气、翻笔记也可以';
 let searchModeEngine = null;
 
@@ -262,7 +265,8 @@ async function runSearchTurn(query, bubble, trace) {
     const data = await res.json();
     upsertToolTrace(trace, 'browser', 'done');
     const result = (data.results || []).join('\n\n');
-    const header = `🔍 ${SEARCH_ENGINE_LABELS[searchModeEngine] || '搜索'} · ${query}`;
+    const servedBy = data.servedBy ? `·${SERVED_BY_LABELS[data.servedBy] || data.servedBy}` : '';
+    const header = `🔍 ${SEARCH_ENGINE_LABELS[searchModeEngine] || '搜索'}${servedBy} · ${query}`;
     bubble.textContent = result ? `${header}\n\n${stripMarkdownForSpeech(result)}` : `${header}\n\n${data.note || '没有搜到内容。'}`;
   } catch (err) {
     upsertToolTrace(trace, 'browser', 'done');
@@ -306,10 +310,300 @@ async function runKnowledgeTurn(action, query, bubble, trace) {
   finishToolTurn();
 }
 
+// ===== 对话标签栏（每个对话一个独立标签）=====
+let callDayView = null; // { date, msgs }
+let openTabs = [];       // [{ id, type:'text'|'call', ref, label }]
+let activeTabId = null;
+
+const TAB_PREFIX = 'tab-';
+
+function tabId(type, ref) { return TAB_PREFIX + type + '-' + ref; }
+function getActiveTab() { return openTabs.find(t => t.id === activeTabId) || null; }
+function inCallDayView() { return !!callDayView; }
+
+function callDayLabelOf(date) {
+  const parts = String(date).split('-').map(Number);
+  return `${parts[1]}月${parts[2]}日`;
+}
+
+// ===== 标签栏渲染 =====
+function renderTabs() {
+  const list = document.getElementById('tabList');
+  if (!list) return;
+  list.innerHTML = openTabs.map(t => `
+    <div class="tab-item${t.id === activeTabId ? ' active' : ''}" data-tab-id="${t.id}">
+      <span class="tab-item-title">${escapeHtml(t.label)}</span>
+      <button type="button" class="tab-item-close" data-tab-close="${t.id}" title="关闭">✕</button>
+    </div>
+  `).join('');
+
+  list.querySelectorAll('.tab-item').forEach(el => {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('.tab-item-close')) return;
+      switchToTab(el.dataset.tabId);
+    });
+  });
+  list.querySelectorAll('.tab-item-close').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      closeTab(btn.dataset.tabClose);
+    });
+  });
+
+  const active = list.querySelector('.tab-item.active');
+  if (active) active.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+}
+
+function escapeHtml(text) {
+  return String(text || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ===== 标签操作 =====
+function addTab(type, ref, label) {
+  const id = tabId(type, ref);
+  if (!openTabs.find(t => t.id === id)) {
+    openTabs.push({ id, type, ref, label });
+  }
+  switchToTab(id);
+}
+
+function switchToTab(id) {
+  const tab = openTabs.find(t => t.id === id);
+  if (!tab) return;
+
+  // 先清回看态
+  if (callDayView) callDayView = null;
+
+  activeTabId = id;
+  renderTabs();
+
+  if (tab.type === 'text') {
+    // 文字标签：切换到该 session
+    if (typeof switchSession === 'function') {
+      const msgs = switchSession(tab.ref);
+      if (msgs) {
+        messages.length = 0;
+        messages.push(...msgs);
+      }
+    }
+    if (typeof rerenderChatArea === 'function') rerenderChatArea();
+    if (typeof renderHistoryPanel === 'function') renderHistoryPanel();
+    if (msgInput) { msgInput.placeholder = MSG_PLACEHOLDER_DEFAULT; msgInput.focus(); }
+    if (chatSig) chatSig.textContent = SIG_DEFAULT;
+  } else if (tab.type === 'call') {
+    // 面对面标签：打开回看
+    openCallDayViewInner(tab.ref);
+  }
+}
+
+function closeTab(id) {
+  const idx = openTabs.findIndex(t => t.id === id);
+  if (idx < 0) return;
+  openTabs.splice(idx, 1);
+
+  if (id === activeTabId) {
+    if (openTabs.length > 0) {
+      const next = openTabs[Math.min(idx, openTabs.length - 1)];
+      switchToTab(next.id);
+    } else {
+      activeTabId = null;
+      createNewTextTab();
+    }
+  } else {
+    renderTabs();
+  }
+}
+
+function createNewTextTab() {
+  if (typeof createSession === 'function') {
+    const id = createSession();
+    const today = new Date();
+    const label = `${today.getMonth() + 1}月${today.getDate()}日`;
+    addTab('text', id, label);
+  }
+  if (msgInput) msgInput.focus();
+}
+
+// 会话有新消息后，更新当前标签标题
+function updateActiveTabLabel() {
+  const tab = getActiveTab();
+  if (!tab || tab.type !== 'text') return;
+  const id = tab.ref;
+  if (typeof listSessions === 'function') {
+    const sessions = listSessions();
+    const s = sessions.find(x => x.id === id);
+    if (s && s.title && s.title !== '新对话') {
+      tab.label = s.title;
+      renderTabs();
+    }
+  }
+}
+
+// ===== 切换/删除会话（sidebar 调用）=====
+function doSwitchSession(id) {
+  if (typeof listSessions === 'function') {
+    const sessions = listSessions();
+    const s = sessions.find(x => x.id === id);
+    // 标签标题：优先用会话标题，如果是"新对话"则用日期
+    let label = s ? s.title : id.slice(0, 8);
+    if (s && (s.title === '新对话' || !s.title) && s.createdAt) {
+      const d = new Date(s.createdAt);
+      label = `${d.getMonth() + 1}月${d.getDate()}日`;
+    }
+    addTab('text', id, label);
+  } else {
+    const msgs = switchSession(id);
+    if (msgs) {
+      messages.length = 0;
+      messages.push(...msgs);
+      if (typeof rerenderChatArea === 'function') rerenderChatArea();
+    }
+  }
+}
+
+async function doDeleteSession(id) {
+  const result = await deleteSession(id);
+  const tid = tabId('text', id);
+  const idx = openTabs.findIndex(t => t.id === tid);
+  if (idx >= 0) openTabs.splice(idx, 1);
+
+  if (tid === activeTabId) {
+    if (openTabs.length > 0) {
+      activeTabId = openTabs[Math.min(idx, openTabs.length - 1)].id;
+      switchToTab(activeTabId);
+    } else {
+      activeTabId = null;
+      if (result) {
+        messages.length = 0;
+        messages.push(...result);
+      }
+      if (typeof rerenderChatArea === 'function') rerenderChatArea();
+    }
+  } else {
+    if (result && getCurrentSessionId() === id) {
+      messages.length = 0;
+      messages.push(...result);
+      if (typeof rerenderChatArea === 'function') rerenderChatArea();
+    }
+    renderTabs();
+  }
+}
+
+// ===== 面对面回看 =====
+function openCallDayView(date) {
+  if (typeof addTab === 'function') {
+    const label = callDayLabelOf(date) + ' 面对面';
+    addTab('call', date, label);
+  } else {
+    openCallDayViewInner(date);
+  }
+}
+
+function openCallDayViewInner(date) {
+  if (typeof getCallDayMessages !== 'function') return;
+  const msgs = getCallDayMessages(date);
+  callDayView = { date, msgs };
+
+  const chatAreaEl = document.getElementById('chatArea');
+  if (!chatAreaEl) return;
+  chatAreaEl.innerHTML = '';
+
+  const label = callDayLabelOf(date);
+  const banner = document.createElement('div');
+  banner.className = 'call-day-banner';
+  banner.innerHTML = `
+    <div class="call-day-banner-inner">
+      <span class="call-day-banner-icon">🐉</span>
+      <div class="call-day-banner-texts">
+        <span class="call-day-banner-title">面对面 · ${label}</span>
+        <span class="call-day-banner-sub">${msgs.length} 条回看</span>
+      </div>
+    </div>
+    <button type="button" class="call-day-back" id="callDayBack">✕ 关闭</button>`;
+  chatAreaEl.appendChild(banner);
+
+  if (msgs.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'call-day-empty';
+    empty.textContent = '这一天没有面对面的对话';
+    chatAreaEl.appendChild(empty);
+  }
+  for (const m of msgs) {
+    const result = addChatBubble(m.role === 'user' ? 'user' : 'assistant', m.content || '');
+    if (result && result.wrap) result.wrap.classList.add('call-day-view');
+  }
+
+  if (msgInput) {
+    msgInput.placeholder = `回看 ${label} 面对面记录，关闭标签后发言`;
+    msgInput.blur();
+  }
+  if (chatSig) chatSig.textContent = `回看 · ${label} · ${msgs.length} 条`;
+  chatAreaEl.scrollTop = chatAreaEl.scrollHeight;
+}
+
+function closeCallDayView() {
+  if (!callDayView) return;
+  callDayView = null;
+  if (msgInput) msgInput.placeholder = MSG_PLACEHOLDER_DEFAULT;
+  if (chatSig) chatSig.textContent = SIG_DEFAULT;
+}
+
+// 横幅关闭按钮 → 关闭标签
+document.addEventListener('click', (e) => {
+  if (e.target && e.target.id === 'callDayBack') {
+    const tab = getActiveTab();
+    if (tab && tab.type === 'call') closeTab(tab.id);
+    else closeCallDayView();
+  }
+});
+
+// ===== 标签初始化（标签栏 UI 已移除，openTabs 仅作内存态会话跟踪）=====
+(function initTabs() {
+  // 页面加载：当前 session 作为第一个标签
+  if (typeof ensureSession === 'function' && typeof getCurrentSessionId === 'function') {
+    const id = getCurrentSessionId();
+    if (id) {
+      const sessions = listSessions();
+      const s = sessions.find(x => x.id === id);
+      let label = s ? s.title : '新对话';
+      if (s && (s.title === '新对话' || !s.title) && s.createdAt) {
+        const d = new Date(s.createdAt);
+        label = `${d.getMonth() + 1}月${d.getDate()}日`;
+      }
+      openTabs.push({ id: tabId('text', id), type: 'text', ref: id, label });
+      activeTabId = tabId('text', id);
+      renderTabs();
+    }
+  }
+})();
+
 async function sendTextMessage() {
   if (isGenerating) {
     if (chatAbort) chatAbort.abort();
     return;
+  }
+
+  // 回看模式：禁止发言
+  if (inCallDayView()) {
+    if (msgInput) { msgInput.value = ''; msgInput.blur(); }
+    return;
+  }
+
+  // 兜底：如果当前会话不是今天的，自动切换
+  if (typeof ensureSession === 'function') {
+    const currentId = (typeof getCurrentSessionId === 'function') ? getCurrentSessionId() : null;
+    if (currentId) {
+      const list = (typeof listSessions === 'function') ? listSessions() : [];
+      const s = list.find(x => x.id === currentId);
+      if (!s || !isToday(s.createdAt)) {
+        const newId = ensureSession();
+        console.log('📅 发送时检测到跨天，切换到新会话:', newId.slice(0, 8));
+      }
+    }
   }
 
   const text = msgInput.value.trim();
@@ -368,7 +662,7 @@ async function sendTextMessage() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, mode: 'chat', mood, useAgent: true, images: images.length > 0 ? images : undefined }),
+      body: JSON.stringify({ messages: messages.filter(m => !m._callMode), mode: 'chat', mood, useAgent: true, images: images.length > 0 ? images : undefined }),
       signal: chatAbort.signal,
     });
     if (!res.ok) throw new Error('请求失败');
@@ -434,6 +728,8 @@ async function sendTextMessage() {
     if (fullText) {
       messages.push({ role: 'assistant', content: fullText });
       saveMessages();
+      // 更新当前标签标题
+      updateActiveTabLabel();
     }
 
     if (knowledgeSources.length) {

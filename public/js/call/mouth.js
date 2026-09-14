@@ -50,7 +50,7 @@ async function sendVoiceMessage(text) {
     setProcessing();
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages, mode: 'call', mood: currentMood, useAgent: true })
+      body: JSON.stringify({ messages, mode: 'call', mood: currentMood, useAgent: true, focusLock: getCurrentFocusLock() || undefined })
     });
     if (!res.ok) throw new Error('请求失败');
 
@@ -192,7 +192,7 @@ function detectLang(text) {
   return ascii > cjk * 2 ? 'en' : 'zh';
 }
 
-/** 去掉语音朗读时的 Markdown 标记（唯一版本，chat.js 引用 window.stripMarkdownForSpeech） */
+/** 去掉语音朗读时的 Markdown 标记（chat.js 引用 window.stripMarkdownForSpeech；后端 lib/speech.js 有对应副本，改动需同步） */
 function stripMarkdownForSpeech(text) {
   return String(text || '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -296,7 +296,7 @@ function playDashScopeTTS(text) {
       }
     }, 30000);
 
-    fetch('/api/dashscope-tts', {
+    fetch('/api/voice/dashscope-tts', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text: sendText, rate: currentMood.rate, volume: currentMood.volume }),
       signal: controller.signal,

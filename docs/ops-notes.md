@@ -16,6 +16,10 @@
 ## 环境
 - ffmpeg 绝对路径：`C:\Users\ZhuanZ\AppData\Local\Microsoft\WinGet\Links\ffmpeg.exe`
 - Node.js v24.14.1，Express 5.x
+- **Node 新家（2026-09-13）**：`D:\agents\runtime\node\`（D 盘重组为 agent 磁盘）。
+  布局铁律：`node_modules`（npm 本体）必须与 node.exe 同目录，否则 npm.cmd 解析不了 prefix。
+  本机 shell PATH 未含该目录，命令前需 `export PATH="/d/agents/runtime/node:$PATH"`；
+  建议 Windows 系统 PATH 永久加上 `D:\agents\runtime\node`
 - Python 3.12.9 已装但 PATH 未生效，暂缓迁移
 
 ## 本次会话修复

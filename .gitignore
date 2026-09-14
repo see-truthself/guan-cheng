@@ -22,6 +22,7 @@ data/l2-wisdom.jsonl
 data/l3-history.jsonl
 data/events.jsonl
 data/token-usage.jsonl
+data/prompt-breakdown.jsonl
 data/memory/
 data/sessions/
 data/state.json
@@ -65,3 +66,21 @@ resume.html
 photo.jpg
 我的照片.jpg
 embed_photo.py
+
+# V7.1 运行时状态（Loop B/C 数据面，不入库）
+data/attention-state.json
+data/task-queue.jsonl
+data/events.jsonl.bak
+data/events.jsonl.pre-cleanup
+data/l3-history.jsonl.bak
+data/_derived/
+
+# 工具缓存
+.playwright-cli/
+.playwright-mcp/
+
+# 烟测临时目录（scripts/smoke-test.js 的 LOCAL_TMP，每次跑都会重生成）
+.tmp/
+
+# 智能体工作区数据（项目记忆/会话日志，属本机状态，不入库）
+.workbuddy/

@@ -13,6 +13,43 @@ var isGenerating = false;
 var MSG_KEY = 'guancheng-messages';
 var L3_KEY  = 'guancheng-l3';
 var MOOD_KEY = 'guancheng-mood';
+var FOCUS_LOCK_KEY = 'guancheng-focus-lock';
+
+// ===== 模式选择器（mode-dock）=====
+var FOCUS_OPTIONS = ['', '陪伴', '口语', '写作', '分析']; // '' = 自动
+
+function getCurrentFocusLock() {
+  try { return localStorage.getItem(FOCUS_LOCK_KEY) || ''; } catch (e) { return ''; }
+}
+
+function setCurrentFocusLock(focus) {
+  try { localStorage.setItem(FOCUS_LOCK_KEY, focus); } catch (e) {}
+}
+
+function refreshModeDockUI() {
+  const current = getCurrentFocusLock();
+  const btns = document.querySelectorAll('.mode-dock-btn');
+  btns.forEach(btn => {
+    const val = btn.getAttribute('data-focus') || '';
+    btn.classList.toggle('active', val === current);
+  });
+}
+
+function initModeDock() {
+  const dock = document.getElementById('modeDock');
+  if (!dock) return;
+  refreshModeDockUI();
+  dock.addEventListener('click', (e) => {
+    const btn = e.target.closest('.mode-dock-btn');
+    if (!btn) return;
+    const focus = btn.getAttribute('data-focus') || '';
+    setCurrentFocusLock(focus);
+    refreshModeDockUI();
+  });
+}
+
+// 暴露到 window 供其他 call 模块读取
+window.getCurrentFocusLock = getCurrentFocusLock;
 
 // ===== 通话状态 =====
 var callMachine       = GuanchengVoiceMachine.createMachine();
@@ -57,13 +94,23 @@ var confidantData = null;
 function bumpGeneration() { callGeneration++; }
 
 // ===== 消息持久化（多会话，由 sessions.js 管理）=====
+// 两条流分账（修复串台）：面对面消息（_callMode）只落 call-today，
+// 工作台消息只落文字会话。此前整包 saveCurrentMessages(messages)，
+// 通话内容会滚进工作台会话，切回来时两条流互相污染。
 function saveMessages() {
-  if (typeof saveCurrentMessages === 'function') {
-    saveCurrentMessages(messages);
-  } else {
-    // 降级：sessions.js 未加载时用旧方式
-    try { localStorage.setItem(MSG_KEY, JSON.stringify(messages)); } catch (e) {}
+  const isCall = (typeof currentMode !== 'undefined' && currentMode === 'call');
+  if (isCall) {
+    // 通话中：每轮实时写面对面当日记录（挂断时 archiveCallToday 归档）
+    if (typeof saveCallTodayMessages === 'function') {
+      saveCallTodayMessages(messages.filter(m => m._callMode));
+      return;
+    }
+  } else if (typeof saveCurrentMessages === 'function') {
+    saveCurrentMessages(messages.filter(m => !m._callMode));
+    return;
   }
+  // 降级：sessions.js 未加载时用旧方式
+  try { localStorage.setItem(MSG_KEY, JSON.stringify(messages)); } catch (e) {}
 }
 
 async function loadPersisted() {
@@ -71,17 +118,20 @@ async function loadPersisted() {
   if (typeof window.__uiStoreReady !== 'undefined') {
     try { await window.__uiStoreReady; } catch (e) {}
   }
-  // 多会话模式：从当前 session 加载
+  // 多会话模式：从当前 session 加载。
+  // 空会话 = 新一天的白纸，就地结束——严禁跌落到下面的全局历史降级，
+  // 否则昨天/更早的对话会被 /api/history 滚进今天的新框（"回滚混"的根源）
   if (typeof ensureSession === 'function') {
     const id = ensureSession();
     if (typeof getSessionMessages === 'function') {
-      const sessionMsgs = getSessionMessages(id);
+      // 过滤掉历史脏数据里的面对面消息——它们属于 call-today，不属于工作台会话
+      const sessionMsgs = getSessionMessages(id).filter(m => !m._callMode);
       if (sessionMsgs.length > 0) {
         messages.push(...sessionMsgs);
         console.log(`📜 从会话 ${id.slice(0,8)} 加载 ${sessionMsgs.length} 条消息`);
-        if (typeof renderPersistedMessages === 'function') renderPersistedMessages();
-        return;
       }
+      if (typeof renderPersistedMessages === 'function') renderPersistedMessages();
+      return;
     }
   }
 
@@ -141,9 +191,10 @@ async function postRoundProcess(userText, aiText) {
 // 推迟到 DOMContentLoaded：保证 sessions.js 已求值，loadPersisted 能 await
 // 到 __uiStoreReady（服务端会话快照 adopt 完成后再读 localStorage）
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', () => loadPersisted());
+  document.addEventListener('DOMContentLoaded', () => { loadPersisted(); initModeDock(); });
 } else {
   loadPersisted();
+  initModeDock();
 }
 
 // 页面加载时获取知己档案

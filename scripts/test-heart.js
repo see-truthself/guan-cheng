@@ -152,9 +152,9 @@ function run() {
       `crisis stability=${crisisParams.stability} < calm=${calmParams.stability}`);
   });
 
-  test('createHeart: promptHint 返回非空字符串', () => {
+  test('createHeart: moodHint 返回非空字符串', () => {
     const h = createHeart();
-    const hint = h.promptHint();
+    const hint = h.moodHint();
     assert.ok(typeof hint === 'string' && hint.length > 0);
     assert.ok(hint.includes('平静理性'));
   });

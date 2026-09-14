@@ -19,11 +19,72 @@ const BARGE_CONSECUTIVE = 4;       // 连续 N 帧超阈值才算开口
 // ===== 录音诊断 =====
 let recLog = [];
 
+// ===== 录音中的 VAD（你说完话检测）=====
+// 以前：录音期间不做任何检测，傻录满 30s 才上传 → 你说完话还要干等几十秒沉默。
+// 现在：监听麦克风音量，说过话之后安静超过 END_SILENCE_MS 就自动收音上传。
+let vadAudioCtx = null;
+let vadAnalyser = null;
+let vadRaf = null;
+let vadHasSpoken = false;     // 本段录音里到底听没听到你说话
+let vadLastSoundAt = 0;
+const VAD_SPEECH_RMS = 0.045; // 判定"在说话"的音量阈值
+const VAD_END_SILENCE_MS = 1100; // 说完之后安静这么久 = 你说完了
+const VAD_MIN_MS = 700;       // 至少录这么久才允许 VAD 收音（防掐掉第一个字）
+
+// ===== 录音中的 VAD（你说完话检测）实现 =====
+function stopVAD() {
+  if (vadRaf) { cancelAnimationFrame(vadRaf); vadRaf = null; }
+  if (vadAudioCtx) { try { vadAudioCtx.close(); } catch (e) {} vadAudioCtx = null; }
+  vadAnalyser = null;
+}
+
+function startVAD(stream) {
+  stopVAD();
+  vadHasSpoken = false;
+  vadLastSoundAt = Date.now();
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return;
+  try {
+    vadAudioCtx = new Ctx();
+    const src = vadAudioCtx.createMediaStreamSource(stream);
+    vadAnalyser = vadAudioCtx.createAnalyser();
+    vadAnalyser.fftSize = 512;
+    src.connect(vadAnalyser);
+    const data = new Uint8Array(vadAnalyser.fftSize);
+    const startedAt = Date.now();
+    const check = () => {
+      if (!vadAnalyser || !isRecording) { stopVAD(); return; }
+      vadAnalyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+      const rms = Math.sqrt(sum / data.length);
+      const now = Date.now();
+      if (rms > VAD_SPEECH_RMS) { vadHasSpoken = true; vadLastSoundAt = now; }
+      // 听到你说过话、且安静够久 → 判定你说完了，提前收音（替代傻录满 30s）
+      if (vadHasSpoken && now - startedAt > VAD_MIN_MS && now - vadLastSoundAt > VAD_END_SILENCE_MS) {
+        stopVAD();
+        if (mediaRecorder && mediaRecorder.state === 'recording') {
+          console.log('🎤 VAD：检测到你已说完，提前收音上传');
+          mediaRecorder.stop();
+        }
+        return;
+      }
+      vadRaf = requestAnimationFrame(check);
+    };
+    vadRaf = requestAnimationFrame(check);
+  } catch (e) { /* VAD 失败不影响原录音流程，退回 30s 上限 */ }
+}
+
 // ===== 沉默检测（动态阈值：心时喂参） =====
 let silenceTimer = null;
 let cachedHeartType = 'calm';
 let cachedHeartScore = 50;
 let cachedTimePeriod = '下午';
+
+// 防自嗨：连续主动搭话计数。用户每次开口（ASR 成功）清零；
+// 连续 N 次「观澄主动搭话 → 用户还是沉默」后，观澄安静下来不再硬撑话题。
+let proactiveStreak = 0;
+const PROACTIVE_STREAK_MAX = 2; // 最多连续主动搭话 2 次，之后闭嘴等用户
 
 /** 从后端拉取心时状态（低频，5s 轮询由 sidebar 已有 /api/heart） */
 async function refreshRhythmState() {
@@ -72,8 +133,17 @@ function getSilenceSeconds() {
 function startListening() {
   console.log('🔊 startListening 调用 callState:', callState, 'isRecording:', isRecording);
 
-  if (callState === 'SPEAKING' || callState === 'PROCESSING') {
-    stopSpeaking();
+  // 观澄在说 → 只有 TTS 真的还在播时才拒绝；音频早停了却卡在 SPEAKING 状态，才强制恢复。
+  // （旧逻辑无条件 dispatch TTS_FINISHED，定时器跑早一点就会把它自己拦腰掐断）
+  if (callState === 'SPEAKING') {
+    const ttsActive = (typeof ttsQueue !== 'undefined' && ttsQueue.isPlaying) || !!currentAudio;
+    if (ttsActive) {
+      console.log('👂 TTS 仍在播放，忽略提前的回听请求（防自我打断）');
+      return;
+    }
+    dispatch(E.TTS_FINISHED);
+  } else if (callState === 'PROCESSING') {
+    // 思考中被要求回听 = 打断思考（状态机 PROCESSING:BARGE_IN → LISTENING）
     dispatch(E.BARGE_IN);
   }
   if (callState !== 'IDLE' && callState !== 'LISTENING') return;
@@ -87,6 +157,7 @@ function startListening() {
 }
 
 function stopRecording() {
+  stopVAD();
   if (mediaRecorder && mediaRecorder.state !== 'inactive') {
     try { mediaRecorder.stop(); } catch (e) {}
   }
@@ -222,14 +293,24 @@ async function decideWhetherToSpeak() {
     action = 'speak';
   }
 
+  // 防自嗨：已经连续主动搭话 proactiveStreak 次还没等到用户开口 → 安静下来
+  if (action === 'speak' && proactiveStreak >= PROACTIVE_STREAK_MAX) {
+    console.log(`[rhythm] 防自嗨：已连续主动搭话 ${proactiveStreak} 次，安静等用户`);
+    startListening(); // 继续听，但不再主动搭话
+    return;
+  }
+
   if (action === 'speak') {
+    proactiveStreak++;
     sendProactiveMessage();
   } else if (action === 'ask_llm') {
     await askRhythmLlm(lastUserMsg?.content || '');
   } else if (action === 'listen') {
-    startSilenceTimer();
+    // 继续听 = 重新录音（录音超时→ASR空 的自然循环就是沉默检测，无需独立 silenceTimer）
+    startListening();
   } else {
     console.log('[rhythm] 保持沉默');
+    startListening(); // stay_silent 也是回听等用户，只是不搭话
   }
 }
 
@@ -248,16 +329,15 @@ async function askRhythmLlm(lastUserText) {
     if (action === 'speak') {
       sendProactiveMessage();
     } else if (action === 'listen') {
-      startSilenceTimer();
+      startListening(); // 继续听 = 重新录音
     } else if (action === 'silent') {
-      // 有意沉默：明确结束本轮，等用户下次开口再重启计时
-      // （否则沉默检测链路悄悄断掉——既不动作也不计时）
-      stopSilenceTimer();
-      console.log('[rhythm] LLM 判定沉默，结束本轮等待');
+      // 有意沉默：回听等用户（重新录音），不再主动搭话
+      console.log('[rhythm] LLM 判定沉默，回听等待');
+      startListening();
     }
   } catch (err) {
     console.error('[rhythm] LLM 兜底失败:', err.message);
-    startSilenceTimer();
+    startListening(); // 失败保守回听
   }
 }
 
@@ -283,7 +363,7 @@ async function sendProactiveMessage() {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: prompt, mode: 'call', skipL3: true })
+      body: JSON.stringify({ messages: prompt, mode: 'call', skipL3: true, focusLock: getCurrentFocusLock() || undefined })
     });
     if (!res.ok) throw new Error('请求失败');
 
@@ -350,7 +430,8 @@ async function startVoiceRecording(existingStream) {
     };
 
     mediaRecorder.onstop = async () => {
-      if (callState === 'IDLE') return;
+      stopVAD();
+      if (callState !== 'LISTENING') return; // 双重触发防御：已在 PROCESSING 就忽略
       const blob = new Blob(audioChunks, { type: 'audio/webm' });
       audioChunks = [];
       isRecording = false;
@@ -359,16 +440,21 @@ async function startVoiceRecording(existingStream) {
       try {
         const text = await sendToASR(blob);
         if (text && text.trim()) {
+          proactiveStreak = 0; // 用户开口了，重置防自嗨计数
           addSubtitle('user', text.trim());
           await sendVoiceMessage(text.trim());
         } else {
+          // 录音超时 + 没听到 = 用户沉默了一整段录音。
+          // 此时才做「该不该主动搭话」的决策（而非录音期间 15s 就打断）。
           callSubtitle.innerHTML = '';
           dispatch(E.ASR_EMPTY);
+          await decideWhetherToSpeak();
         }
       } catch (err) {
         console.error('🎤 ASR 失败:', err);
         callSubtitle.innerHTML = '<div class="subtitle-line assistant" style="color:rgba(180,60,40,0.5)">没听清，再说一次</div>';
         dispatch(E.ASR_FAILED);
+        startListening(); // ASR 失败：回听，重新录音（不主动搭话）
       }
 
       stream.getTracks().forEach(t => t.stop());
@@ -377,8 +463,8 @@ async function startVoiceRecording(existingStream) {
 
     mediaRecorder.start(100);
     isRecording = true;
-    // 状态已在 LISTENING（由 CALL_RESUME / BARGE_IN / ASR_EMPTY / ASR_FAILED 设定），no-op
-    startSilenceTimer();
+    startVAD(stream); // 边录边听"你说完没有"——说完即收音，不再傻录满 30s
+    // silenceTimer 改到「录音超时 + ASR 空」之后由 decideWhetherToSpeak 决定是否搭话/继续等。
 
     recordingTimer = setTimeout(() => {
       if (mediaRecorder && mediaRecorder.state === 'recording') {
@@ -409,7 +495,7 @@ async function sendToASR(blob) {
     reader.readAsDataURL(blob);
   });
 
-  const res = await fetch('/api/asr', {
+  const res = await fetch('/api/voice/asr', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ audio: base64, mimeType: blob.type || 'audio/webm' }),

@@ -50,7 +50,11 @@ sidebarBody.querySelectorAll('.sb-section-content:not(.collapsed)').forEach(el =
 const sbHeartCanvas = document.getElementById('sbHeartCanvas');
 const sbHeartInfo = document.getElementById('sbHeartInfo');
 let heartHistory = new Float32Array(100).fill(50);
-let heartTime = 0;
+
+// 心跳参数（会随情绪变化）
+let _hbRate = 1.0;    // 跳动频率倍率
+let _hbAmp = 0.35;    // 跳动幅度
+let _hbPhase = 0;      // 当前相位
 
 function renderHeartSection() {
   // 从 /api/heart 获取情绪状态
@@ -63,70 +67,107 @@ function renderHeartSection() {
     // 推入历史
     heartHistory.copyWithin(0, 1);
     heartHistory[heartHistory.length - 1] = score;
+    // 心跳参数按情绪调
+    const rates  = { calm: 1.0, warm: 1.3, heavy: 0.7, anxious: 1.6, fierce: 1.8, crisis: 2.0 };
+    const amps   = { calm: 0.25, warm: 0.35, heavy: 0.4, anxious: 0.5, fierce: 0.55, crisis: 0.65 };
+    _hbRate = rates[type] || 1.0;
+    _hbAmp  = amps[type]  || 0.35;
     // 更新文字
-    const moodLabels = { calm: '平静', happy: '愉悦', anxious: '不安', sad: '低落', angry: '激越', excited: '兴奋' };
+    const moodLabels = { calm: '平静', warm: '温暖', heavy: '沉重', anxious: '不安', fierce: '激昂', crisis: '紧迫' };
     if (sbHeartInfo) sbHeartInfo.textContent = `${moodLabels[type] || type} · ${score}`;
   }).catch(() => {});
-
-  // 画脉冲线
-  drawHeartPulse();
 }
 
-function drawHeartPulse() {
+// 单个心跳波形（类似 EKG 的 PQRST）
+function heartbeatWave(t) {
+  // t: 0~1 一个心跳周期
+  // 主峰（收缩）
+  const p  = Math.exp(-Math.pow((t - 0.15) / 0.04, 2)) * 0.3;
+  const qr = Math.exp(-Math.pow((t - 0.28) / 0.015, 2)) * (-0.15);
+  const st = Math.exp(-Math.pow((t - 0.34) / 0.06, 2)) * 0.9;
+  const tw = Math.exp(-Math.pow((t - 0.48) / 0.05, 2)) * 0.25;
+  return p + qr + st + tw;
+}
+
+function drawHeartPulse(timestamp) {
   if (!sbHeartCanvas) return;
   const ctx = sbHeartCanvas.getContext('2d');
   const w = sbHeartCanvas.width, h = sbHeartCanvas.height;
   ctx.clearRect(0, 0, w, h);
 
+  // 1. 历史趋势线（底层，半透明）
   const len = heartHistory.length;
-  if (len < 2) return;
-
-  // 渐变填充（线下方区域）
   ctx.beginPath();
   for (let i = 0; i < len; i++) {
     const x = (i / (len - 1)) * w;
-    const y = h - (heartHistory[i] / 100) * h * 0.7 - h * 0.1;
+    const y = h - (heartHistory[i] / 100) * h * 0.6 - h * 0.15;
     i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
   }
-  // 闭合到底部形成填充区域
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
-  ctx.closePath();
-  const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, 'rgba(100,150,80,0.15)');
-  grad.addColorStop(1, 'rgba(100,150,80,0)');
-  ctx.fillStyle = grad;
-  ctx.fill();
-
-  // 脉冲线（加粗 + 深色）
-  ctx.beginPath();
-  for (let i = 0; i < len; i++) {
-    const x = (i / (len - 1)) * w;
-    const y = h - (heartHistory[i] / 100) * h * 0.7 - h * 0.1;
-    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
-  }
-  ctx.strokeStyle = 'rgba(80,130,60,0.6)';
-  ctx.lineWidth = 2;
-  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(100,140,80,0.2)';
+  ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // 末端光点（呼吸感）
-  const lastY = h - (heartHistory[len - 1] / 100) * h * 0.7 - h * 0.1;
-  // 外晕
+  // 2. 心跳波形（动态扫描线，从右往左）
+  const scanW = 60; // 扫描窗口宽度（px）
+  const scanX = w - ((timestamp % 2000) / 2000) * (w + scanW) + scanW;
+  const baseY = h * 0.5;
+  const now = timestamp / 1000;
+
   ctx.beginPath();
-  ctx.arc(w, lastY, 6, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(100,150,80,0.15)';
-  ctx.fill();
-  // 内点
+  for (let i = 0; i < scanW; i++) {
+    const x = scanX - i;
+    if (x < 0) break;
+    // 周期：基础周期1.2s × 情绪倍率
+    const period = 1.2 / _hbRate;
+    const t = ((now + i * 0.012) % period) / period;
+    const beat = heartbeatWave(t) * _hbAmp * h;
+    // 加入历史趋势的"基线偏移"
+    const histIdx = Math.min(len - 1, Math.floor((1 - i / scanW) * (len - 1)));
+    const baseline = h - (heartHistory[histIdx] / 100) * h * 0.6 - h * 0.15;
+    const y = baseline - beat;
+    i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.strokeStyle = 'rgba(120,160,70,0.85)';
+  ctx.lineWidth = 2;
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+
+  // 3. 扫描头光点
+  if (scanX > 0 && scanX < w) {
+    const t2 = ((now) % (1.2 / _hbRate)) / (1.2 / _hbRate);
+    const beatVal = heartbeatWave(t2) * _hbAmp * h;
+    const histIdx2 = Math.min(len - 1, Math.floor((1) * (len - 1)));
+    const baseAtHead = h - (heartHistory[histIdx2] / 100) * h * 0.6 - h * 0.15;
+    const dotY = baseAtHead - beatVal;
+
+    // 光晕
+    ctx.beginPath();
+    ctx.arc(scanX, dotY, 5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(140,180,80,0.2)';
+    ctx.fill();
+    // 实点
+    ctx.beginPath();
+    ctx.arc(scanX, dotY, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(140,180,80,0.9)';
+    ctx.fill();
+  }
+
+  // 4. 背景基线
   ctx.beginPath();
-  ctx.arc(w, lastY, 3, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(100,150,80,0.8)';
-  ctx.fill();
+  ctx.moveTo(0, h * 0.5);
+  ctx.lineTo(w, h * 0.5);
+  ctx.strokeStyle = 'rgba(100,140,80,0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  requestAnimationFrame(drawHeartPulse);
 }
 
-// 5 秒刷新心跳
+// 启动：5 秒刷新数据 + requestAnimationFrame 连续画
 renderHeartSection();
 setInterval(renderHeartSection, 5000);
+requestAnimationFrame(drawHeartPulse);
 
 // ===== 能力树 =====
 const ABILITIES = [
@@ -147,19 +188,13 @@ const SKILLS_KEY = 'guancheng-skills';
 const TOOLS_KEY = 'guancheng-tools';
 
 // 预置技能（省 token 的 prompt 模板）
-const DEFAULT_SKILLS = [
-  { id: 'summarize', name: '总结', prompt: '请简洁总结以下内容的核心要点，不超过3条：', icon: '📝' },
-  { id: 'translate', name: '翻译', prompt: '将以下内容翻译成{lang}，保持原文风格：', icon: '🌐' },
-  { id: 'review',   name: '审查', prompt: '请从正确性、效率、可读性三个维度审查以下代码：', icon: '🔍' },
-  { id: 'poem',     name: '写诗', prompt: '以「{topic}」为题，用文言风格写一首七绝：', icon: '✒️' },
-  { id: 'explain',  name: '解说',  prompt: '用通俗比喻解释以下概念，面向非专业读者：', icon: '💡' },
-];
+// 按能力地图思路只留真实落地的工作流：总结/翻译/写诗等通用 prompt 模板已删（对话本身就能做，非独立能力）
+const DEFAULT_SKILLS = [];
 
-// 预置工具（可复用的 function 模板）
+// 预置工具（可复用的 function 模板）— 只留有真实后端实现的
+// 已删：calculator（无实现）、deep-read（描述的"深度阅读+摘要"无对应实现，api 指向的 /api/knowledge 实为笔记检索）
 const DEFAULT_TOOLS = [
   { id: 'web-search', name: '搜索', desc: 'web search', icon: '🔍', api: '/api/search' },
-  { id: 'calculator', name: '计算', desc: 'math eval', icon: '🧮', api: null },
-  { id: 'deep-read', name: '深读', desc: '深度阅读+摘要', icon: '📖', api: '/api/knowledge' },
 ];
 
 function renderAbilitiesSection() {
@@ -172,15 +207,17 @@ function renderAbilitiesSection() {
       <span class="sb-ability-desc">${a.desc}</span>
     </div>`
   ).join('');
-  // 保留技能树/工具树容器，不被 innerHTML 吞掉
+  // 保留技能树/工具树/插件墙容器，不被 innerHTML 吞掉
   el.innerHTML = abilityHTML
-    + `<div class="sb-subtree"><div class="sb-subtree-header" data-subtree="skills"><span class="arrow">▹</span>技能</div><div class="sb-subtree-content" data-subtree-content="skills"></div></div>`
-    + `<div class="sb-subtree"><div class="sb-subtree-header" data-subtree="tools"><span class="arrow">▹</span>工具</div><div class="sb-subtree-content" data-subtree-content="tools"></div></div>`;
+    + `<div class="sb-subtree"><div class="sb-subtree-header" data-subtree="skills"><span class="arrow">▹</span>技能树</div><div class="sb-subtree-content" data-subtree-content="skills"></div></div>`
+    + `<div class="sb-subtree"><div class="sb-subtree-header" data-subtree="tools"><span class="arrow">▹</span>工具树</div><div class="sb-subtree-content" data-subtree-content="tools"></div></div>`
+    + `<div class="sb-subtree"><div class="sb-subtree-header" data-subtree="plugins"><span class="arrow">▹</span>插件墙</div><div class="sb-subtree-content" data-subtree-content="plugins"></div></div>`;
   // 重新算 maxHeight
   if (!el.classList.contains('collapsed')) el.style.maxHeight = el.scrollHeight + 'px';
-  // 技能/工具重新渲染（容器刚刚重建）
+  // 技能/工具/插件重新渲染（容器刚刚重建）
   renderSkillsSection();
   renderToolsSection();
+  renderPluginsSection();
   bindSubtreeToggles();
 }
 renderAbilitiesSection();
@@ -259,12 +296,14 @@ function renderSkillsSection() {
   const el = sidebarBody.querySelector('[data-subtree-content="skills"]');
   if (!el) return;
   const skills = loadSkillList();
-  el.innerHTML = skills.map(s =>
-    `<div class="sb-skill-item" data-skill-id="${s.id}" title="${s.prompt}">
-      <span class="sb-skill-icon">${s.icon}</span>
-      <span>${s.name}</span>
-    </div>`
-  ).join('');
+  el.innerHTML = skills.length
+    ? skills.map(s =>
+      `<div class="sb-skill-item" data-skill-id="${s.id}" title="${s.prompt}">
+        <span class="sb-skill-icon">${s.icon}</span>
+        <span>${s.name}</span>
+      </div>`
+    ).join('')
+    : `<div class="sb-subtree-empty">尚无技能</div>`;
   // 点击技能 → 填入 prompt 前缀
   el.querySelectorAll('.sb-skill-item').forEach(item => {
     item.addEventListener('click', () => {
@@ -282,13 +321,15 @@ function renderToolsSection() {
   const el = sidebarBody.querySelector('[data-subtree-content="tools"]');
   if (!el) return;
   const tools = loadToolList();
-  el.innerHTML = tools.map(t =>
-    `<div class="sb-tool-item" data-tool-id="${t.id}" title="${t.desc || ''}">
-      <span class="sb-skill-icon">${t.icon}</span>
-      <span>${t.name}</span>
-      ${t.api ? '<span class="sb-tool-api">→</span>' : ''}
-    </div>`
-  ).join('');
+  el.innerHTML = tools.length
+    ? tools.map(t =>
+      `<div class="sb-tool-item" data-tool-id="${t.id}" title="${t.desc || ''}">
+        <span class="sb-skill-icon">${t.icon}</span>
+        <span>${t.name}</span>
+        ${t.api ? '<span class="sb-tool-api">→</span>' : ''}
+      </div>`
+    ).join('')
+    : `<div class="sb-subtree-empty">尚无工具</div>`;
   // 点击工具 → 填入前缀
   el.querySelectorAll('.sb-tool-item').forEach(item => {
     item.addEventListener('click', () => {
@@ -302,7 +343,16 @@ function renderToolsSection() {
   if (!el.classList.contains('collapsed')) el.style.maxHeight = el.scrollHeight + 'px';
 }
 
-// ===== 能力子树折叠（技能树/工具树） =====
+// 插件墙：外部接入点（API provider / MCP 服务等）的展示位
+// 数据源待接：/api/mcp describe() 或插件目录扫描（设计见 docs/modes-and-skills-plan.md）
+function renderPluginsSection() {
+  const el = sidebarBody.querySelector('[data-subtree-content="plugins"]');
+  if (!el) return;
+  el.innerHTML = `<div class="sb-subtree-empty">尚无插件</div>`;
+  if (!el.classList.contains('collapsed')) el.style.maxHeight = el.scrollHeight + 'px';
+}
+
+// ===== 能力子树折叠（技能树/工具树/插件墙） =====
 // renderSkillsSection/renderToolsSection/bindSubtreeToggles 由 renderAbilitiesSection 统一调用
 function bindSubtreeToggles() {
   sidebarBody.querySelectorAll('.sb-subtree-header').forEach(header => {
@@ -327,73 +377,41 @@ function bindSubtreeToggles() {
 }
 bindSubtreeToggles();
 
-// ===== 历史面板 =====
+// ===== 历史面板（对话卡片查看器）=====
 const toolHistory = document.getElementById('toolHistory');
 const historyPanel = document.getElementById('historyPanel');
 const historyPanelClose = document.getElementById('historyPanelClose');
 const historyPanelBody = document.getElementById('historyPanelBody');
+const historySearch = document.getElementById('historySearch');
 const collapsedGroups = new Set();
 
-// 记录面板状态：text = 文字会话列表；call = 面对面按日列表；call-replay = 面对面某日回放
 let historyTab = 'text';
-let callReplayDate = null;
+let searchKeyword = '';
 
 function setHistoryTab(tab) {
   historyTab = tab;
-  callReplayDate = null;
+  searchKeyword = '';
+  if (historySearch) historySearch.value = '';
   document.querySelectorAll('.history-tab').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.histab === tab);
   });
   renderHistoryPanel();
 }
 
-// 页签绑定（一次）
 document.querySelectorAll('.history-tab').forEach(btn => {
   btn.addEventListener('click', () => setHistoryTab(btn.dataset.histab));
 });
 
-function renderHistoryPanel() {
-  if (historyTab === 'call') return renderCallPanel();
-  callReplayDate = null;
-  renderTextPanel();
+if (historySearch) {
+  historySearch.addEventListener('input', (e) => {
+    searchKeyword = e.target.value.trim();
+    renderHistoryPanel();
+  });
 }
 
-function renderTextPanel() {
-  const groups = groupSessionsByDay();
-  const currentId = getCurrentSessionId();
-  let html = '';
-
-  for (const group of groups) {
-    const isCollapsed = collapsedGroups.has(group.label);
-    html += `<div class="session-group">`;
-    html += `<div class="session-group-header${isCollapsed ? ' collapsed' : ''}" data-group="${group.label}">`;
-    html += `<span class="arrow">▾</span>${group.label}`;
-    html += `</div>`;
-    html += `<div class="session-group-list${isCollapsed ? ' collapsed' : ''}" data-group-list="${group.label}">`;
-
-    for (const s of group.sessions) {
-      const isActive = s.id === currentId;
-      html += `<div class="session-item${isActive ? ' active' : ''}" data-session-id="${s.id}">`;
-      html += `<span class="session-item-title">${escapeHtml(s.title)}</span>`;
-      html += `<button type="button" class="delete-btn" data-delete-id="${s.id}" title="删除">✕</button>`;
-      html += `</div>`;
-    }
-
-    html += `</div></div>`;
-  }
-
-  if (groups.length === 0) {
-    html = `<div style="padding:20px 14px;font-size:12px;color:rgba(138,126,114,0.35);text-align:center;letter-spacing:1px;">暂无对话</div>`;
-  }
-
-  historyPanelBody.innerHTML = html;
-
-  // 设置未折叠分组的 max-height
-  historyPanelBody.querySelectorAll('.session-group-list:not(.collapsed)').forEach(el => {
-    el.style.maxHeight = el.scrollHeight + 'px';
-  });
-
-  bindHistoryEvents();
+function renderHistoryPanel() {
+  if (historyTab === 'call') return renderCallPanel();
+  renderTextPanel();
 }
 
 function escapeHtml(text) {
@@ -404,37 +422,105 @@ function escapeHtml(text) {
     .replace(/"/g, '&quot;');
 }
 
-function bindHistoryEvents() {
-  // 分组头折叠/展开
-  historyPanelBody.querySelectorAll('.session-group-header').forEach(header => {
+// ===== 文字会话：列表式（点击直接跳到对话框）=====
+function renderTextPanel() {
+  const groups = groupSessionsByDay('chat'); // 只显示工作台文字会话
+  const currentId = getCurrentSessionId();
+  let html = '';
+
+  for (const group of groups) {
+    const isCollapsed = collapsedGroups.has('text-' + group.label);
+    html += `<div class="session-group">`;
+    html += `<div class="session-group-header${isCollapsed ? ' collapsed' : ''}" data-group="${group.label}" data-group-type="text">`;
+    html += `<span class="arrow">▾</span>${group.label}`;
+    html += `<span class="session-group-count">${group.sessions.length} 段</span>`;
+    html += `</div>`;
+    html += `<div class="session-group-list${isCollapsed ? ' collapsed' : ''}" data-group-list="${group.label}">`;
+
+    let sessions = group.sessions;
+    if (searchKeyword) {
+      sessions = sessions.filter(s => s.title && s.title.includes(searchKeyword));
+    }
+
+    for (const s of sessions) {
+      const isActive = s.id === currentId;
+      html += `<div class="session-item${isActive ? ' active' : ''}" data-session-id="${s.id}">`;
+      html += `<span class="session-item-title">${escapeHtml(s.title)}</span>`;
+      html += `<span class="session-item-meta">${s.messageCount || 0} 条</span>`;
+      html += `<button type="button" class="delete-btn" data-delete-id="${s.id}" title="删除">✕</button>`;
+      html += `</div>`;
+    }
+
+    html += `</div></div>`;
+  }
+
+  if (!html) {
+    html = searchKeyword
+      ? `<div class="conv-empty">没有找到包含「${escapeHtml(searchKeyword)}」的对话</div>`
+      : `<div class="conv-empty">暂无对话</div>`;
+  }
+
+  historyPanelBody.innerHTML = html;
+
+  historyPanelBody.querySelectorAll('.session-group-list:not(.collapsed)').forEach(el => {
+    el.style.maxHeight = el.scrollHeight + 'px';
+  });
+
+  bindTextPanelEvents();
+}
+
+function renderSessionPreview(sessionId) {
+  // 优先从内存 messages 读（服务端加载的），降级到 localStorage
+  let msgs = [];
+  if (typeof messages !== 'undefined' && Array.isArray(messages)) {
+    const currentId = getCurrentSessionId && getCurrentSessionId();
+    if (sessionId === currentId) {
+      msgs = messages;
+    }
+  }
+  if (msgs.length === 0) {
+    msgs = getSessionMessages(sessionId);
+  }
+  if (msgs.length === 0) return '<div style="padding:8px;font-size:11px;color:rgba(138,126,114,0.35);">空对话</div>';
+  const preview = msgs.slice(-20);
+  return preview.map(m => {
+    const role = m.role === 'user' ? '你' : '观澄';
+    const content = (m.content || '').slice(0, 80);
+    return `<div class="conv-card-msg ${m.role}"><div class="conv-card-msg-role">${role}</div>${escapeHtml(content)}${m.content && m.content.length > 80 ? '…' : ''}</div>`;
+  }).join('');
+}
+
+function bindTextPanelEvents() {
+  // 日期分组折叠
+  historyPanelBody.querySelectorAll('[data-group-type="text"]').forEach(header => {
     header.addEventListener('click', () => {
       const label = header.dataset.group;
       const list = historyPanelBody.querySelector(`[data-group-list="${label}"]`);
-      if (collapsedGroups.has(label)) {
-        collapsedGroups.delete(label);
+      if (collapsedGroups.has('text-' + label)) {
+        collapsedGroups.delete('text-' + label);
         header.classList.remove('collapsed');
         list.classList.remove('collapsed');
         list.style.maxHeight = list.scrollHeight + 'px';
       } else {
-        collapsedGroups.add(label);
+        collapsedGroups.add('text-' + label);
         header.classList.add('collapsed');
         list.classList.add('collapsed');
       }
     });
   });
 
-  // 会话项切换
-  historyPanelBody.querySelectorAll('.session-item').forEach(item => {
+  // 点击对话项 → 直接打开标签页
+  historyPanelBody.querySelectorAll('.session-item[data-session-id]').forEach(item => {
     item.addEventListener('click', (e) => {
       if (e.target.classList.contains('delete-btn')) return;
       const id = item.dataset.sessionId;
-      if (id === getCurrentSessionId()) return;
       doSwitchSession(id);
+      if (historyPanel) historyPanel.classList.add('hidden');
     });
   });
 
   // 删除按钮
-  historyPanelBody.querySelectorAll('.delete-btn').forEach(btn => {
+  historyPanelBody.querySelectorAll('[data-delete-id]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const id = btn.dataset.deleteId;
@@ -445,52 +531,24 @@ function bindHistoryEvents() {
   });
 }
 
-// 切换会话
-function doSwitchSession(id) {
-  const msgs = switchSession(id);
-  if (msgs) {
-    messages.length = 0;
-    messages.push(...msgs);
-    rerenderChatArea();
-    renderHistoryPanel();
-  }
-}
-
-// 删除会话
-function doDeleteSession(id) {
-  const result = deleteSession(id);
-  if (result) {
-    messages.length = 0;
-    messages.push(...result);
-    rerenderChatArea();
-  }
-  renderHistoryPanel();
-}
-
-// ===== 面对面 Tab：按日列表 + 某日回放 =====
-
-function callDayLabel(date) {
-  const parts = String(date).split('-').map(Number);
-  return `${parts[1]}月${parts[2]}日`;
-}
-
+// ===== 面对面：列表式（点击直接跳到回看）=====
 function renderCallPanel() {
-  if (callReplayDate) return renderCallReplay();
-
   const groups = groupCallHistoryByDay();
   let html = '';
 
   for (const group of groups) {
     const isCollapsed = collapsedGroups.has('call-' + group.label);
     html += `<div class="session-group">`;
-    html += `<div class="session-group-header${isCollapsed ? ' collapsed' : ''}" data-call-group="${group.label}">`;
+    html += `<div class="session-group-header${isCollapsed ? ' collapsed' : ''}" data-group="${group.label}" data-group-type="call">`;
     html += `<span class="arrow">▾</span>${group.label}`;
+    html += `<span class="session-group-count">${group.items.length} 天</span>`;
     html += `</div>`;
     html += `<div class="session-group-list${isCollapsed ? ' collapsed' : ''}" data-call-group-list="${group.label}">`;
 
     for (const item of group.items) {
       html += `<div class="session-item" data-call-date="${item.date}">`;
-      html += `<span class="session-item-title">${callDayLabel(item.date)} · ${item.count} 条</span>`;
+      html += `<span class="session-item-title">🐉 ${callDayLabel(item.date)}</span>`;
+      html += `<span class="session-item-meta">${item.count} 条</span>`;
       html += `<button type="button" class="delete-btn" data-call-delete="${item.date}" title="删除">✕</button>`;
       html += `</div>`;
     }
@@ -499,7 +557,9 @@ function renderCallPanel() {
   }
 
   if (!html) {
-    html = `<div style="padding:20px 14px;font-size:12px;color:rgba(138,126,114,0.35);text-align:center;letter-spacing:1px;">还没有面对面的对话</div>`;
+    html = searchKeyword
+      ? `<div class="conv-empty">没有找到包含「${escapeHtml(searchKeyword)}」的记录</div>`
+      : `<div class="conv-empty">还没有面对面的对话</div>`;
   }
 
   historyPanelBody.innerHTML = html;
@@ -508,10 +568,10 @@ function renderCallPanel() {
     el.style.maxHeight = el.scrollHeight + 'px';
   });
 
-  // 分组折叠
-  historyPanelBody.querySelectorAll('[data-call-group]').forEach(header => {
+  // 日期分组折叠
+  historyPanelBody.querySelectorAll('[data-group-type="call"]').forEach(header => {
     header.addEventListener('click', () => {
-      const label = header.dataset.callGroup;
+      const label = header.dataset.group;
       const list = historyPanelBody.querySelector(`[data-call-group-list="${label}"]`);
       if (collapsedGroups.has('call-' + label)) {
         collapsedGroups.delete('call-' + label);
@@ -526,16 +586,17 @@ function renderCallPanel() {
     });
   });
 
-  // 某日回放
+  // 点击面对面项 → 直接打开回看标签
   historyPanelBody.querySelectorAll('.session-item[data-call-date]').forEach(item => {
     item.addEventListener('click', (e) => {
       if (e.target.classList.contains('delete-btn')) return;
-      callReplayDate = item.dataset.callDate;
-      renderHistoryPanel();
+      const date = item.dataset.callDate;
+      if (typeof openCallDayView === 'function') openCallDayView(date);
+      if (historyPanel) historyPanel.classList.add('hidden');
     });
   });
 
-  // 删除某日
+  // 删除按钮
   historyPanelBody.querySelectorAll('[data-call-delete]').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -548,33 +609,19 @@ function renderCallPanel() {
   });
 }
 
-function renderCallReplay() {
-  const msgs = getCallDayMessages(callReplayDate);
-  let html = `<div class="call-replay-header">`;
-  html += `<button type="button" class="call-replay-back" id="callReplayBack">← 返回</button>`;
-  html += `<span>${callDayLabel(callReplayDate)} · ${msgs.length} 条</span>`;
-  html += `</div>`;
-  html += `<div class="call-replay-body">`;
+function renderCallPreview(date, msgs) {
+  if (!msgs || msgs.length === 0) return '<div style="padding:8px;font-size:11px;color:rgba(138,126,114,0.35);">无记录</div>';
+  const preview = msgs.slice(-20);
+  return preview.map(m => {
+    const role = m.role === 'user' ? '你' : '观澄';
+    const content = (m.content || '').slice(0, 80);
+    return `<div class="conv-card-msg ${m.role}"><div class="conv-card-msg-role">${role}</div>${escapeHtml(content)}${m.content && m.content.length > 80 ? '…' : ''}</div>`;
+  }).join('');
+}
 
-  if (msgs.length === 0) {
-    html += `<div style="padding:20px 14px;font-size:12px;color:rgba(138,126,114,0.35);text-align:center;">这一天没有对话</div>`;
-  }
-  for (const m of msgs) {
-    const isUser = m.role === 'user';
-    html += `<div class="call-replay-msg ${isUser ? 'user' : 'assistant'}">`;
-    html += `<span class="call-replay-role">${isUser ? '你' : '观澄'}</span>`;
-    html += `<p>${escapeHtml(String(m.content || ''))}</p>`;
-    html += `</div>`;
-  }
-  html += `</div>`;
-
-  historyPanelBody.innerHTML = html;
-
-  const back = document.getElementById('callReplayBack');
-  if (back) back.addEventListener('click', () => {
-    callReplayDate = null;
-    renderHistoryPanel();
-  });
+function callDayLabel(date) {
+  const parts = String(date).split('-').map(Number);
+  return `${parts[1]}月${parts[2]}日`;
 }
 
 // 历史 panel toggle
@@ -604,14 +651,15 @@ document.addEventListener('click', (e) => {
 const newChatBtn = document.getElementById('newChatBtn');
 if (newChatBtn) {
   newChatBtn.addEventListener('click', () => {
-    saveCurrentMessages(messages);
-    const id = createSession();
-    messages.length = 0;
-    rerenderChatArea();
-    // 关闭历史面板
+    if (typeof createNewTextTab === 'function') {
+      createNewTextTab();
+    } else {
+      saveCurrentMessages(messages);
+      const id = createSession();
+      messages.length = 0;
+      rerenderChatArea();
+    }
     if (historyPanel) historyPanel.classList.add('hidden');
-    const msgInput = document.getElementById('msgInput');
-    if (msgInput) msgInput.focus();
   });
 }
 
@@ -646,6 +694,7 @@ function rerenderChatArea() {
     return;
   }
 
+  // addChatBubble 定义在 public/js/chat.js（全局函数），需保证 chat.js 先于本文件加载
   messages.forEach(m => {
     if (typeof addChatBubble === 'function') {
       addChatBubble(m.role, m.content);
@@ -706,10 +755,10 @@ let activeToolPanel = null;
 const TOOL_OPTIONS = {
   search: [
     { icon: '🔍', label: 'Google', action: 'google' },
-    { icon: '🌐', label: 'Bing', action: 'bing' },
     { icon: '🅱️', label: '百度', action: 'baidu' },
     { icon: '🔬', label: 'Deep Search', action: 'deep' },
     { icon: '✦', label: 'Exa MCP', action: 'exa' },
+    { icon: '🔥', label: 'Firecrawl', action: 'firecrawl' },
     { icon: '✕', label: '退出搜索', action: 'exit' },
   ],
   upload: [
@@ -857,10 +906,13 @@ if (msgInput) {
 
 window.getToolState = () => toolToggles;
 
-// ===== 侧栏拖拽调宽 =====
+// ===== 侧栏拖拽调宽（按比例） =====
 const sidebarResize = document.getElementById('sidebarResize');
-const SIDEBAR_MIN = 180, SIDEBAR_MAX = 420;
+// 比例范围：20% ~ 40%（窗口宽度）
+const SIDEBAR_RATIO_MIN = 0.20;
+const SIDEBAR_RATIO_MAX = 0.40;
 let isResizing = false;
+let _sidebarRatio = 0.22; // 初始比例 22%
 
 if (sidebarResize) {
   sidebarResize.addEventListener('mousedown', (e) => {
@@ -873,10 +925,13 @@ if (sidebarResize) {
 
   document.addEventListener('mousemove', (e) => {
     if (!isResizing) return;
-    const newWidth = Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, e.clientX));
-    sidebar.style.width = newWidth + 'px';
-    sidebar.style.minWidth = newWidth + 'px';
-    sidebar.style.transition = 'none'; // 拖拽时禁用动画
+    const ratio = Math.min(SIDEBAR_RATIO_MAX, Math.max(SIDEBAR_RATIO_MIN, e.clientX / window.innerWidth));
+    _sidebarRatio = ratio;
+    const px = Math.round(window.innerWidth * ratio);
+    sidebar.style.flexBasis = px + 'px';
+    sidebar.style.width = px + 'px';
+    sidebar.style.minWidth = px + 'px';
+    sidebar.style.transition = 'none';
   });
 
   document.addEventListener('mouseup', () => {
@@ -885,8 +940,28 @@ if (sidebarResize) {
     sidebarResize.classList.remove('dragging');
     document.body.style.cursor = '';
     document.body.style.userSelect = '';
-    sidebar.style.transition = ''; // 恢复动画
+    sidebar.style.transition = '';
   });
 }
+
+// ===== 窗口拉伸时侧栏等比增长 =====
+// 按比例缩放：侧栏占窗口宽度的 _sidebarRatio，窗口变宽时侧栏等比变宽
+function resizeSidebarForWindow() {
+  if (!sidebar || sidebar.classList.contains('collapsed') || isResizing) return;
+  const w = window.innerWidth;
+  const px = Math.round(w * _sidebarRatio);
+  sidebar.style.flexBasis = px + 'px';
+  sidebar.style.width = px + 'px';
+  sidebar.style.minWidth = px + 'px';
+}
+
+let _resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(_resizeTimer);
+  _resizeTimer = setTimeout(resizeSidebarForWindow, 80);
+});
+
+// 首次加载初始化
+resizeSidebarForWindow();
 
 console.log('📋 sidebar.js 已加载');

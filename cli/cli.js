@@ -286,6 +286,12 @@ async function main() {
   }
 
   const soul = new Soul();
+  // MCP 四肢（与 Web 对齐）：真启动才挂，失败静默——CLI 没有 MCP 也能干活
+  try {
+    require('../lib/harness/mcp.js').loadMcpTools().then(s => {
+      if (s.tools > 0) console.log(chalk.dim(`[mcp] CLI 挂载 ${s.servers} 服务器 / ${s.tools} 工具`));
+    }).catch(() => {});
+  } catch { /* SDK 未装 */ }
   createRepl(soul);
 }
 
